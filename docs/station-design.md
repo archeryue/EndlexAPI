@@ -183,6 +183,44 @@ things do not, and every added dependency raises the chance that it is the thing
 
 ---
 
+## Implementation
+
+**Go.** A single static binary with no runtime dependencies.
+
+| Concern | Choice |
+| --- | --- |
+| Docker | official SDK `github.com/docker/docker/client`, over `/var/run/docker.sock` |
+| Caddy | plain `net/http` against `localhost:2019` — no library needed, it is a REST API |
+| Config | `gopkg.in/yaml.v3` |
+| **Web UI** | `html/template` + `embed`, compiled into the binary |
+| Process | systemd unit, `Restart=always` |
+
+### The UI is embedded, not a separate frontend
+
+A React or Next frontend would give this tool **its own build pipeline** — npm, a bundler, a
+node toolchain — which is precisely the bootstrap irony the design exists to avoid. The
+break-glass console must not be the most fragile thing on the box.
+
+Server-rendered templates compiled in with `embed` mean:
+
+- deploying stationd is copying one file
+- there is no build step that can fail independently
+- there is nothing to serve separately, and no second process to keep alive
+
+If the interface later needs to feel live, reach for **htmx** before reaching for a framework.
+It preserves the single-binary property.
+
+### Privilege
+
+stationd talks to the Docker socket, so it runs as root or as a member of the `docker` group.
+Group membership on the Docker socket is effectively root on the host — which is consistent
+with this being the highest-privilege process on the machine, and another reason it listens
+only on loopback.
+
+> `stationd` is a working name.
+
+---
+
 ## Security
 
 $$\textbf{Bind to 127.0.0.1. Reach it over an SSH tunnel.}$$
