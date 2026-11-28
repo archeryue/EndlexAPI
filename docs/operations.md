@@ -32,13 +32,12 @@ Power on → Windows → WSL2 (auto-start) → systemd → the units below.
 | Piece | Kept alive by | After a crash | After a reboot |
 | --- | --- | --- | --- |
 | `docker.service` | systemd (system, enabled) | systemd | starts at boot |
-| App containers (`octopus`, `octopus-staging`, `octopus-staging-mirror`) | Docker, restart policy `unless-stopped` | Docker restarts it within seconds | Docker starts it, **without EndlexAPI** |
+| App containers (`octopus`, `octopus-mirror`, `octopus-staging`, `octopus-staging-mirror`) | Docker, restart policy `unless-stopped` | Docker restarts it within seconds | Docker starts it, **without EndlexAPI** |
 | A hung container (alive, not answering) | EndlexAPI's watchdog | restarted after 3 failed probes, 15 s apart (≈1 min); at most 3 restarts per 10 min, then it stops trying and says so on the console | — |
 | `cloudflared.service` | systemd (system, enabled) | systemd, `Restart=always` | starts at boot |
 | `caddy.service` | systemd (system, enabled) | systemd, 2 s | starts at boot and resumes its routes from `autosave.json` |
 | `endlexapi.service` | systemd (system, enabled) | systemd, 5 s | starts after Docker and Caddy, then writes any missing Caddy routes |
 | `endlex.service` (train.endlex.ai) | systemd (system) | systemd | starts at boot |
-| `octopus.service` (bak.endlex.ai, the old install) | systemd (system) | systemd | starts at boot; to be retired |
 
 **What nothing restarts.** A container somebody stopped (`docker stop` or `docker kill`)
 stays stopped. Docker treats it as a manual stop, and the watchdog only probes running
@@ -82,7 +81,7 @@ Ports, all loopback except where noted:
 | 8090 | Octopus (live) |
 | 8092 | Octopus preflight |
 | 8190 / 8192 / 8180 | octopus-staging: live / preflight / mirror |
-| 8080 | old bak install (`0.0.0.0`) — later the Octopus mirror |
+| 8080 | Octopus mirror (bak.endlex.ai) |
 | 8081 | Endlex (`0.0.0.0`) |
 
 ---
