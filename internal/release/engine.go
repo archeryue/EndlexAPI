@@ -243,7 +243,8 @@ func (e *Engine) ensureImage(ctx context.Context, run *Run, a *config.App, ref s
 		}
 	}
 
-	ref2 := imageRef(a, e.now().UTC().Format("2006-01-02")+"-"+sha[:7])
+	release := e.now().UTC().Format("2006-01-02") + "-" + sha[:7]
+	ref2 := imageRef(a, release)
 	run.Logf("building %s", ref2)
 	tar, wait, err := e.src.Archive(ctx, a.Name, sha)
 	if err != nil {
@@ -253,8 +254,10 @@ func (e *Engine) ensureImage(ctx context.Context, run *Run, a *config.App, ref s
 	berr := e.rt.Build(ctx, tar, docker.BuildOptions{
 		Tag:        ref2,
 		Dockerfile: a.Source.Dockerfile,
-		BuildArgs:  map[string]string{"GIT_SHA": sha},
-		Labels:     map[string]string{LabelApp: a.Name, LabelSHA: sha, LabelRef: ref},
+		// The app bakes both into the image and reports them from /health:
+		// GIT_SHA is what verify matches, RELEASE is the tag a person reads.
+		BuildArgs: map[string]string{"GIT_SHA": sha, "RELEASE": release},
+		Labels:    map[string]string{LabelApp: a.Name, LabelSHA: sha, LabelRef: ref},
 	}, lw)
 	lw.Flush()
 	tar.Close()

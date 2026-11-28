@@ -499,9 +499,12 @@ Every app implements one health endpoint (path configurable, e.g. Octopus's `/he
   a constant.
 - **A JSON body with at least `sha`** — the git SHA the image was built from (passed as the
   `GIT_SHA` build argument), so EndlexAPI can confirm the new version, not a lingering old
-  process, is answering. Optional fields EndlexAPI uses when present: `schema` (a
-  fingerprint of applied migrations — gates the mirror's nightly refresh and the rollback
-  policy), `passive`, `started_at`.
+  process, is answering. The build also passes `RELEASE` (the tag, `<date>-<sha7>`) for the
+  app to report as `release`. `passive` is checked when present: a preflight or mirror
+  instance that does not report `true` is warned about. Anything else (`schema`,
+  `started_at`) is for a person to read — the schema decisions (mirror's nightly refresh,
+  restoring a snapshot on rollback) fingerprint the database file itself, never a field
+  the app reports.
 
 ### What EndlexAPI does with it
 

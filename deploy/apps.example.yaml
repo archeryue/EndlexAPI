@@ -36,6 +36,9 @@ apps:
       host_port: 8090
       user: "1000:1000"
       env_file: /home/start-up/.octopus-dev/serve.env
+      env:
+        # Every path setting not in serve.env lands inside the mount.
+        OCTOPUS_DATA_DIR: /home/start-up/.octopus-dev
       volumes:                    # same paths inside and out: the database stores them
         - /home/start-up/.octopus-dev:/home/start-up/.octopus-dev
         - /home/start-up/.claude:/home/start-up/.claude
@@ -44,7 +47,10 @@ apps:
       init: true
       stop_timeout: 30s
     drain:
-      token_file: /home/start-up/.endlexapi/secrets/octopus-deploy-token
+      # The same file Octopus reads (OCTOPUS_DATA_DIR/deploy-token): it has to
+      # be inside the mount for the container to see it. `head -c 32
+      # /dev/urandom | base64 > …; chmod 600 …` to create it.
+      token_file: /home/start-up/.octopus-dev/deploy-token
       timeout: 10m
     data:
       dir: /home/start-up/.octopus-dev
@@ -61,7 +67,8 @@ apps:
       dir: /home/start-up/.endlexapi/mirror/octopus/data
       volumes: ["${MIRROR}:/home/start-up/.octopus-dev"]    # no ~/.claude, no gcloud
       env: { OCTOPUS_PASSIVE: "1" }
-      exclude: [codex-serve]      # Codex sign-in must never be copied into the mirror
+      # Never copied into the mirror: the Codex sign-in, and the deploy token.
+      exclude: [codex-serve, deploy-token]
       nightly: "04:30"            # only when the live schema still equals the mirror's
 
   # A stateless site, safe to run twice side by side.
