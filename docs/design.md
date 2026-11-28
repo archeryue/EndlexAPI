@@ -236,12 +236,15 @@ lives in the application, not in the runtime.
 
 ### Octopus in Docker
 
-Octopus-side work, required before it can be managed here:
+Octopus-side work, required before it can be managed here. The Octopus repo's
+`docs/plans/deploy-pipeline.md` is the authoritative list; summary:
 
 1. **The image is a full agent toolchain.** Agents run `claude` and `codex`, write code in
    sandboxes and run shell commands; inside a container they can use only what the image
-   contains — Python/uv, node/bun, git, gh, both CLIs, and whatever else the agents rely on.
-   This is the main cost. The upside is that agents no longer act on the host directly.
+   contains. From the 1,116 recorded background tasks (a lower bound): Python/uv/pytest,
+   node/npm/bun, git, gh, curl, **gcloud** (its sign-in in `~/.config/gcloud` is mounted
+   too) and **Playwright browsers**. This is the main cost. The upside is that agents no
+   longer act on the host directly.
 2. **Same paths inside and out.** The database stores absolute paths
    (`sessions.working_dir`, `bg_tasks.working_dir`, `applications.app_dir`,
    `users.extra_roots`), and `serve.env` does too. All live ones are under
@@ -255,8 +258,13 @@ Octopus-side work, required before it can be managed here:
 5. **Works unchanged:** in-process MCP calls back to `127.0.0.1:{port}` (loopback inside
    the container); application backends are child processes of Octopus and run in the
    container with it.
-6. **A preflight mode** (see the release flow) and **a real readiness check**: today
-   `/health` returns `{"status":"ok"}` unconditionally.
+6. **Passive mode, drain, a real health check** — see the release flow and
+   [Health](#health). Today `/health` returns `{"status":"ok"}` unconditionally.
+7. **Exits cleanly under `docker stop`:** `init: true` (it spawns many subprocesses; PID 1
+   must reap them), `stop_grace_period: 30s`.
+8. **The Docker socket is never mounted into the Octopus container** — that would hand
+   agents root on the host. Nor can the container reach EndlexAPI, which listens on the
+   host's loopback.
 
 ```yaml
 # sketch
@@ -269,8 +277,11 @@ services:
       - /home/start-up/.octopus-dev:/home/start-up/.octopus-dev
       - /home/start-up/.claude:/home/start-up/.claude
       - /home/start-up/.claude.json:/home/start-up/.claude.json
+      - /home/start-up/.config/gcloud:/home/start-up/.config/gcloud
     ports:
       - "127.0.0.1:8090:8090"
+    init: true
+    stop_grace_period: 30s
 ```
 
 A read-only root filesystem (`read_only: true` + tmpfs on `/tmp`) would catch anything that
@@ -382,7 +393,7 @@ in-flight turns. Not worth it.
 ```
 1.  build <app>:<date>-<sha>
 2.  start it in the idle slot
-3.  health check: GET /healthz, retry until timeout
+3.  health check (the app's health endpoint), retry until timeout
 4.  fail  -> remove the container, report; production untouched
 5.  pass  -> switch (manual, or automatic by policy): PATCH Caddy
 6.  the old slot keeps running        <- the warm previous version
@@ -396,19 +407,37 @@ affected.
 ### `exclusive` release flow (Octopus)
 
 ```
-1.  build <app>:<date>-<sha>
+1.  build <app>:<date>-<sha>          the app's test gates run inside the build;
+                                      a failing gate produces no image
 2.  preflight
       snapshot the live DBs (backup API) into a scratch dir
-      run the new image against the scratch copy, on a spare port, in preflight mode
-      wait for /healthz, check /version, run smoke checks
+      run the new image against the scratch copy (mounted at the live path inside the
+        container), on a spare port, in passive mode
+      wait for health, check its sha, run smoke checks
       fail -> discard scratch, report; production untouched
-3.  snapshot the live DBs into ~/.endlexapi/snapshots/<app>/
-4.  stop the old container; wait until it has exited  (hard guard: never two at once)
-5.  start the new image against the live data
-6.  /healthz passes -> done; refresh the mirror (if configured) with the outgoing
-                       image and the step-3 snapshot
-    fails           -> stop it, start the previous image, report
+3.  drain                             ask the app to stop starting work; wait until its
+                                      activity is zero (default timeout 10 min ->
+                                      leave drain, fail; production untouched)
+4.  snapshot the live DBs into ~/.endlexapi/snapshots/<app>/
+5.  stop the old container; wait until it has exited  (hard guard: never two at once)
+6.  start the new image against the live data
+7.  verify: health 200 with the target sha within 60 s, then healthy for 30 s,
+            and reachable through the public hostname
+      pass -> done; refresh the mirror (if configured) with the outgoing image and the
+              step-4 snapshot
+      fail -> stop it, start the previous image, verify that, report
 ```
+
+Steps 3–4 come right before the stop so the snapshot is as fresh as possible and no work is
+in flight when the process goes away. With drain, the ~3 s outage interrupts nothing.
+
+**Drain is an app-side contract too:** `GET /api/admin/activity` (running turns, background
+tasks, research jobs, delegations, schedules due soon) and `POST /api/admin/drain`
+(`{"on": true}` → new work answers 503 and the UI shows an *updating* banner; in memory
+only, so a restart clears it). EndlexAPI authenticates with a dedicated **deploy token**
+read from a file, valid only on `/api/admin/*` — not the owner's password or session.
+Requests from a container arrive from the Docker bridge, not `127.0.0.1`, so source address
+is no authentication.
 
 **Preflight runs in passive mode, an app-side contract.** A preflight container runs with real
 credentials (`master.key` decrypts the stored connector tokens). Without a guard it would
@@ -437,7 +466,7 @@ section above rules out. So:
 - **Data:** a copy in `~/.endlexapi/mirror/octopus/data/`, **mounted inside the container at
   `/home/start-up/.octopus-dev`**. Every absolute path stored in the database resolves,
   and none of them can reach the live sandboxes or workspaces. `serve.env` works unchanged.
-- **Refresh at release:** the mirror gets the **pre-switch snapshot** (release step 3) — the
+- **Refresh at release:** the mirror gets the **pre-switch snapshot** (release step 4) — the
   last data the outgoing version wrote, in the schema it understands. The other directories
   (`users/`, `applications/`, `sandbox/`, `agents/`, `master.key`) are synced with
   `rsync --delete`; after the first copy (~3 GB) that is incremental.
@@ -464,16 +493,19 @@ section above rules out. So:
 
 ### App contract
 
-Every app implements:
+Every app implements one health endpoint (path configurable, e.g. Octopus's `/health`):
 
-- `GET /healthz` — 200 only when it can actually serve: the database answers, migrations
-  are done. Not a constant.
-- `GET /version` — the git SHA it was built from, so EndlexAPI can confirm the right image
-  is live.
+- **200 only when it can actually serve:** the database answers, migrations are done. Not
+  a constant.
+- **A JSON body with at least `sha`** — the git SHA the image was built from (passed as the
+  `GIT_SHA` build argument), so EndlexAPI can confirm the new version, not a lingering old
+  process, is answering. Optional fields EndlexAPI uses when present: `schema` (a
+  fingerprint of applied migrations — gates the mirror's nightly refresh and the rollback
+  policy), `passive`, `started_at`.
 
 ### What EndlexAPI does with it
 
-1. **Release:** poll `/healthz` until timeout before any traffic moves (bluegreen) or as
+1. **Release:** poll health until timeout before any traffic moves (bluegreen) or as
    the preflight and post-start gate (exclusive).
 2. **Watchdog:** every 10–30 s per app over loopback. Docker's restart policy only acts
    when a process **exits**; a hung, alive, unhealthy container is left alone by plain
@@ -495,7 +527,8 @@ apps:
     mode: exclusive
     host: octo.endlex.ai
     port: 8090
-    health: /healthz
+    health: /health
+    drain: { token_file: /home/start-up/.endlexapi/secrets/octopus-deploy-token, timeout: 10m }
     sqlite:                                   # snapshotted before every switch
       - /home/start-up/.octopus-dev/octopus.db
       - /home/start-up/.octopus-dev/octopus-metrics.db
@@ -511,7 +544,7 @@ apps:
     mode: bluegreen
     host: a.endlex.ai
     ports: [8010, 8011]
-    health: /healthz
+    health: /healthz                          # any path; see Health
 ```
 
 Multi-container apps are driven through `docker compose -p <app>[-<slot>] up -d`;
@@ -594,9 +627,14 @@ Swapping the image back does not undo what the bad version wrote. Migrations mus
 proven itself. **Never ship a schema the previous version cannot read.** In `bluegreen`
 mode both versions use the same data at the same time, so this is a hard requirement there.
 
-For SQLite apps the pre-switch snapshot is a last resort: restoring it loses everything
-written since the switch, so EndlexAPI shows that window and asks for confirmation. It is
-never automatic.
+For SQLite apps the pre-switch snapshot is a last resort, because restoring it loses
+everything written since the switch:
+
+- **Automatic** only inside a release's own verify window, and only when the schema
+  fingerprint changed **and** the previous version fails to come up on the new schema.
+  The snapshot is then a minute or two old.
+- **Otherwise manual:** a later rollback restores the database only on explicit request,
+  and EndlexAPI shows exactly which window of writes would be lost before asking.
 
 ---
 
@@ -607,8 +645,10 @@ never automatic.
    and DNS at it; keep explicit cloudflared rules until each host is proven through Caddy.
    Add the second cloudflared connector.
 3. Build EndlexAPI: Caddy routes, watchdog, external probe, the six operations.
-4. Octopus-side: Dockerfile with the agent toolchain, `/healthz` that checks the database,
-   `/version`, passive mode (`OCTOPUS_PASSIVE=1`) with its banner.
+4. Octopus-side (its `docs/plans/deploy-pipeline.md`): `uv.lock`, Dockerfile with gates
+   and the agent toolchain, `/health` that checks the database and reports the sha,
+   passive mode (`OCTOPUS_PASSIVE=1`) with its banner, drain endpoints with a deploy
+   token, interrupted turns closed out after a restart.
 5. Move Octopus (`octo.endlex.ai`, `~/.octopus-dev`) into Docker under EndlexAPI,
    `exclusive` mode.
 6. Retire the old `bak` install (`octopus.service`, `~/Octopus`, `~/octopus.db`,
