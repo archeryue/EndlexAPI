@@ -1,0 +1,244 @@
+# Operations — what keeps this box running
+
+The runbook. `design.md` says why things are built the way they are. This file says what
+is installed, what brings each piece back after a crash or a reboot, and what to type
+when something is wrong. Keep it current: change it in the same commit as the change it
+describes.
+
+Last verified: 2026-11-28, after Octopus moved into Docker, the units moved to system
+systemd and `api.endlex.ai` went up behind Access.
+
+---
+
+## Rebuilding this setup from scratch
+
+The order, if the box is ever rebuilt. Each step names the section below that covers it.
+
+1. Docker, cloudflared (tunnel `octopus`, `~/.cloudflared/`) and systemd: host basics.
+2. Caddy into `~/.local/bin` ("Upgrading Caddy"), EndlexAPI with `make install`.
+3. `~/.endlexapi/apps.yaml` from `deploy/apps.example.yaml`. Generate the boot config with `endlexapi caddy-boot -config ~/.endlexapi/apps.yaml > ~/.endlexapi/caddy/boot.json`.
+4. Every app's drain token (`head -c 32 /dev/urandom | base64 > …; chmod 600 …`), then `endlexapi check -config ~/.endlexapi/apps.yaml`.
+5. The units ("The systemd units"), then `sudo systemctl enable --now caddy endlexapi`.
+6. A Cloudflare Access application for `api.endlex.ai` ("The console"), its `access:` block in `apps.yaml`, then the cloudflared rule for `api.endlex.ai`.
+7. Deploy and switch each app from the console.
+
+---
+
+## What runs, and what brings it back
+
+Power on → Windows → WSL2 (auto-start) → systemd → the units below.
+
+| Piece | Kept alive by | After a crash | After a reboot |
+| --- | --- | --- | --- |
+| `docker.service` | systemd (system, enabled) | systemd | starts at boot |
+| App containers (`octopus`, `octopus-staging`, `octopus-staging-mirror`) | Docker, restart policy `unless-stopped` | Docker restarts it within seconds | Docker starts it, **without EndlexAPI** |
+| A hung container (alive, not answering) | EndlexAPI's watchdog | restarted after 3 failed probes, 15 s apart (≈1 min); at most 3 restarts per 10 min, then it stops trying and says so on the console | — |
+| `cloudflared.service` | systemd (system, enabled) | systemd, `Restart=always` | starts at boot |
+| `caddy.service` | systemd (system, enabled) | systemd, 2 s | starts at boot and resumes its routes from `autosave.json` |
+| `endlexapi.service` | systemd (system, enabled) | systemd, 5 s | starts after Docker and Caddy, then writes any missing Caddy routes |
+| `endlex.service` (train.endlex.ai) | systemd (system) | systemd | starts at boot |
+| `octopus.service` (bak.endlex.ai, the old install) | systemd (system) | systemd | starts at boot; to be retired |
+
+**What nothing restarts.** A container somebody stopped (`docker stop` or `docker kill`)
+stays stopped. Docker treats it as a manual stop, and the watchdog only probes running
+containers. A person meant that, so leave it. To bring it back: `docker start <name>`.
+
+**octo does not depend on EndlexAPI or Caddy.** cloudflared sends `octo.endlex.ai` straight
+to `127.0.0.1:8090`, and Docker restarts the container by itself. If EndlexAPI and Caddy
+are both down, octo keeps serving. What you lose is releases, the watchdog, the console
+and staging (which goes through Caddy).
+
+---
+
+## Where things are
+
+| Path | What |
+| --- | --- |
+| `~/.local/bin/endlexapi` | the binary (`make install`) |
+| `~/.local/bin/caddy` | Caddy, a checked release download, not the apt package |
+| `/etc/systemd/system/{caddy,endlexapi}.service` | installed from `deploy/` |
+| `~/.endlexapi/apps.yaml` | the real config (`deploy/apps.example.yaml` is the template) |
+| `~/.endlexapi/caddy/boot.json` | Caddy's boot config, generated (`endlexapi caddy-boot`); never edited by hand |
+| `~/.endlexapi/caddy/config/caddy/autosave.json` | Caddy's live routes, which EndlexAPI writes through the admin API |
+| `~/.endlexapi/runs/<app>/*.log` | one log per deploy, switch or rollback |
+| `~/.endlexapi/snapshots/<app>/` | the SQLite snapshots taken before each switch |
+| `~/.endlexapi/repos/<app>.git` | the mirror clones builds are made from |
+| `~/.endlexapi/staging/octopus/` | octopus-staging: its `serve.env` and data |
+| `~/.endlexapi/mirror/<app>/data` | the mirror's copy of the data |
+| `~/.octopus-dev/` | live Octopus data, mounted into the container at the same path |
+| `~/.octopus-dev/serve.env` | live Octopus settings (the container's `env_file`) |
+| `~/.octopus-dev/deploy-token` | the token EndlexAPI uses to drain Octopus (mode 600) |
+| `~/.cloudflared/config.yml` | tunnel ingress, edited by hand, with dated `.bak.*` copies beside it |
+
+Ports, all loopback except where noted:
+
+| Port | What |
+| --- | --- |
+| 8099 | EndlexAPI console (api.endlex.ai, via cloudflared) |
+| 2019 | Caddy admin API |
+| 8088 | Caddy, where cloudflared sends the hosts that go through Caddy |
+| 8090 | Octopus (live) |
+| 8092 | Octopus preflight |
+| 8190 / 8192 / 8180 | octopus-staging: live / preflight / mirror |
+| 8080 | old bak install (`0.0.0.0`) — later the Octopus mirror |
+| 8081 | Endlex (`0.0.0.0`) |
+
+---
+
+## Is everything up?
+
+```bash
+systemctl is-active docker cloudflared caddy endlexapi
+docker ps --format '{{.Names}}\t{{.Image}}\t{{.Status}}'
+for h in octo train bak staging; do curl -s -m8 -o /dev/null -w "$h %{http_code}\n" https://$h.endlex.ai/; done
+curl -s https://octo.endlex.ai/health     # sha, release, passive, draining
+```
+
+Logs:
+
+```bash
+journalctl -u endlexapi -f        # releases, watchdog, Caddy reconciliation
+journalctl -u caddy -n 50
+docker logs --tail 100 octopus
+```
+
+---
+
+## The console
+
+**https://api.endlex.ai**, behind Cloudflare Access. It shows, per app:
+- the live, candidate and mirror versions and their health;
+- the versions you can roll back to, and the snapshots;
+- the deploy, switch and rollback buttons;
+- the log of every run;
+- the watchdog's events.
+
+How it is protected, in two layers:
+- **Cloudflare Access application "EndlexAPI"** (Zero Trust → Access → Applications).
+  Its policy allows one email address. Team domain:
+  `<team>.cloudflareaccess.com`. An unauthenticated request never reaches
+  the box: Access answers 302 to its login page.
+- **EndlexAPI checks the Access JWT on every request**: the `access:` block in
+  `apps.yaml` (team domain and the application's AUD tag). Local requests are checked
+  too, since cloudflared's come from loopback as well. A misconfigured Access policy
+  therefore fails closed: no token or a forged token gets 403.
+
+The AUD tag is not shown on the application's edit page in the new dashboard. Read it
+from the login redirect, where `kid=` is the AUD:
+`curl -s -o /dev/null -w '%{redirect_url}\n' https://api.endlex.ai/`
+
+The same operations from a terminal need an Access token too:
+
+```bash
+cloudflared access login https://api.endlex.ai        # once; opens a browser
+cloudflared access curl https://api.endlex.ai/apps
+cloudflared access curl https://api.endlex.ai/apps/octopus/deploy -X POST -H 'Content-Type: application/json' -d '{}'
+cloudflared access curl https://api.endlex.ai/apps/octopus/deploy -X POST -H 'Content-Type: application/json' -d '{"git_ref":"some-branch"}'
+cloudflared access curl https://api.endlex.ai/apps/octopus/switch -X POST -H 'Content-Type: application/json' -d '{}'
+cloudflared access curl https://api.endlex.ai/apps/octopus/rollback -X POST -H 'Content-Type: application/json' -d '{}'
+```
+
+**If Access itself is broken** (a lost policy, say), take the `access:` block out of
+`apps.yaml` and remove the `api.endlex.ai` rule from cloudflared **together**.
+`sudo systemctl restart endlexapi` then gives a console that trusts loopback, which you
+reach over `ssh -L 8099:127.0.0.1:8099 start-up@<host>` →
+`http://localhost:8099`. Never take out one without the other.
+
+**Rehearse on `octopus-staging` first.** It is the same image built from the same branch,
+with its own data, at staging.endlex.ai.
+
+---
+
+## Upgrading the pieces EndlexAPI does not deploy
+
+EndlexAPI never deploys itself, Caddy or cloudflared (`design.md`, "Bootstrap
+discipline").
+
+**EndlexAPI.** This never interrupts a site: the containers belong to Docker.
+
+```bash
+cd ~/EndlexAPI && make test && make install
+sudo systemctl restart endlexapi    # waits for a running release to finish first
+```
+
+**Caddy.** Download a release, check it against the published checksums, replace the
+binary and restart. Routes come back from `autosave.json`. Sites behind Caddy (staging)
+blink for about 2 s; octo does not go through Caddy.
+
+```bash
+V=2.11.9; cd "$(mktemp -d)"
+curl -fsSLO https://github.com/caddyserver/caddy/releases/download/v$V/caddy_${V}_linux_amd64.tar.gz
+curl -fsSL https://github.com/caddyserver/caddy/releases/download/v$V/caddy_${V}_checksums.txt \
+  | grep "caddy_${V}_linux_amd64.tar.gz\$" | sha512sum -c -
+tar -xzf caddy_${V}_linux_amd64.tar.gz caddy && install -m 0755 caddy ~/.local/bin/caddy
+sudo systemctl restart caddy
+```
+
+**cloudflared config.** A restart drops **every** site. With `systemctl restart`
+that is about 37 s, because cloudflared waits out a 30 s grace period for open
+connections before it exits. Killing it instead takes about 5 to 7 s: systemd brings it
+back after `RestartSec=5`. Validate first:
+
+```bash
+cp -p ~/.cloudflared/config.yml ~/.cloudflared/config.yml.bak.$(date +%Y%m%d-%H%M%S)
+$EDITOR ~/.cloudflared/config.yml
+cloudflared tunnel --config ~/.cloudflared/config.yml ingress validate
+cloudflared tunnel --config ~/.cloudflared/config.yml ingress rule https://octo.endlex.ai
+cloudflared tunnel route dns octopus <new-host>.endlex.ai    # a new hostname only
+sudo systemctl kill -s KILL cloudflared     # not `restart`: see above
+```
+
+**The systemd units.** After changing a file in `deploy/`:
+
+```bash
+sudo install -m 0644 deploy/caddy.service deploy/endlexapi.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl restart caddy endlexapi
+```
+
+---
+
+## When something is wrong
+
+**octo is down.** Check in this order:
+1. `docker ps -a --filter name=^/octopus$`. If it is `Exited`, look at `docker logs octopus`, then `docker start octopus`.
+2. Is something else holding the port? `ss -ltnp | grep :8090`
+3. `curl localhost:8090/health`. Answers locally but not at https://octo.endlex.ai means the tunnel is the problem: `systemctl status cloudflared`.
+
+**A release went wrong.** Use rollback on the console. It drains, snapshots, then starts
+the previous image. It does not undo data changes, so migrations must be backward
+compatible (`design.md`). The console offers a snapshot restore separately, and shows
+which writes it would lose.
+
+**Back to the pre-container Octopus** (the escape hatch from the 2026-11-27 cutover, while
+`octopus-next.service` still exists):
+
+```bash
+docker stop octopus && docker rm octopus && sudo systemctl enable --now octopus-next
+```
+
+**Caddy lost its routes** (autosave deleted, say). Restart EndlexAPI: it writes every
+missing route on start (`Reconcile`).
+
+**The watchdog gave up** ("still unhealthy after 3 restarts"). It will not touch that
+container again until the container recovers. Read `docker logs`, then fix and redeploy,
+or roll back.
+
+---
+
+## Lessons from the rehearsals
+
+These are recorded so nobody relearns them:
+
+- `docker kill` / `docker stop` is not a crash test. Docker will not restart the container.
+  Kill the process instead: `kill -9` the `python3 … octopus serve` pid from
+  `docker top octopus`.
+- `docker pause` is not a hang test either. The container's state becomes `paused` and
+  the watchdog skips it. `kill -STOP` the server process instead, and target the Python
+  process: `docker-init`, PID 1, carries the same command line.
+- `docker top`'s first match for "octopus serve" is `docker-init`, not the server.
+- `systemctl restart cloudflared` costs about 37 s across every site; `systemctl kill -s KILL` costs 5 to 7 s.
+- A chain like `sudo … && …` can fail at sudo without your noticing when it runs inside a
+  tool that has no terminal. Put sudo first, so nothing after it runs, and check the
+  result (`systemctl is-active …`).
+- Preflight, verify and the mirror stop waiting as soon as a new container exits, so a
+  release that cannot start fails in seconds, not at the 90 s health timeout.

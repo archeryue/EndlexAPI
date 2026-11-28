@@ -31,7 +31,15 @@ when a release goes wrong.
 
 ## Current state (2026-11-27)
 
-What is actually running, so the migration starts from facts rather than assumptions.
+> **Historical.** This is what was running before the migration. For what runs today,
+> and how to keep it running, see **[`operations.md`](operations.md)**. As of
+> 2026-11-28, Octopus (`octo.endlex.ai`) is a Docker container released by EndlexAPI,
+> Caddy and EndlexAPI are system units, `api.endlex.ai` is up behind Cloudflare Access,
+> `octopus-next.service` is disabled, and `endlex.service` restarts again (`~/Endlex` is
+> a symlink to `~/EndlexWDB`). Done so far: migration steps 1–5 below, except the second
+> cloudflared connector and moving the `*.endlex.ai` ingress onto Caddy.
+
+What was actually running, so the migration starts from facts rather than assumptions.
 
 | Unit | What | Port | Code | Data |
 | --- | --- | --- | --- | --- |

@@ -43,10 +43,15 @@ component is **EndlexAPI** (binary and systemd unit: `endlexapi`): a local deplo
 ~5 other sites, all published through Cloudflare. One machine, one operator — not
 Kubernetes and not an off-the-shelf tool (both rejected deliberately; see the design doc).
 
-Design: `docs/design.md`. Its "Current state" section records what is actually deployed
-(bare systemd units, not Docker yet). Check the live system rather than assuming — the
-Octopus code is at `~/octopus-user-1.0` (live install, data in `~/.octopus-dev/`), and
-the Octopus side of the contract is its `docs/plans/deploy-pipeline.md`.
+Operations: `docs/operations.md` is the runbook. It covers what is installed where, what keeps
+each piece alive across crashes and reboots, the console (api.endlex.ai, behind Cloudflare
+Access), upgrades and recovery. Update it in the same commit as any change to the setup.
+
+Design: `docs/design.md`. Its "Current state" section records what was deployed before the
+migration. Check the live system rather than assuming. Since 2026-11-28, Octopus runs as the
+`octopus` container, built from `~/octopus-user-1.0` (branch `endlexapi-deploy`) with its
+data in `~/.octopus-dev/`. The Octopus side of the contract is its
+`docs/plans/deploy-pipeline.md`.
 
 ## Architecture (from the design)
 
