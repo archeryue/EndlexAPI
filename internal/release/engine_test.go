@@ -286,6 +286,36 @@ func TestPreflightRunsPassiveOnACopyAndGuardsProduction(t *testing.T) {
 	}
 }
 
+func withPreflightCopy(t *testing.T) func(a *config.App) {
+	return func(a *config.App) {
+		a.Preflight = &config.Preflight{
+			HostPort: freePort(t), Copy: []string{"master.key"},
+			Volumes: []string{"${SCRATCH}:/data"}, Smoke: []string{"/"},
+		}
+	}
+}
+
+// The first deploy of an app: no database and no key yet. Nothing to copy is
+// not an error — the new version starts empty, live or in preflight.
+func TestPreflightOfAFreshInstallCopiesNothing(t *testing.T) {
+	r := newRig(t, config.ModeExclusive, withPreflightCopy(t))
+	os.Remove(filepath.Join(r.data, "app.db"))
+	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main") }, StateDone)
+	if !strings.Contains(strings.Join(info.Log, "\n"), "master.key does not exist yet (fresh install)") {
+		t.Fatalf("log:\n%s", strings.Join(info.Log, "\n"))
+	}
+}
+
+// A database with its key missing is a broken data dir, not a fresh one: the
+// check would run on data it cannot decrypt, and might still pass.
+func TestPreflightRefusesADatabaseWithoutItsKey(t *testing.T) {
+	r := newRig(t, config.ModeExclusive, withPreflightCopy(t))
+	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main") }, StateFailed)
+	if !strings.Contains(info.Summary, "master.key") {
+		t.Fatalf("summary %q", info.Summary)
+	}
+}
+
 func TestDrainWaitsForIdleAndTimesOutSafely(t *testing.T) {
 	tok := filepath.Join(t.TempDir(), "token")
 	os.WriteFile(tok, []byte("s3cret\n"), 0o600)

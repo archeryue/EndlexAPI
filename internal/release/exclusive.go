@@ -68,18 +68,29 @@ func (e *Engine) preflight(ctx context.Context, run *Run, a *config.App, img, sh
 		os.RemoveAll(scratch)
 	}()
 
+	// A fresh install — the first deploy of an app, none of its databases
+	// written yet — has nothing to copy either. Anything else missing is a
+	// broken data dir, which preflight must not paper over: a missing
+	// master.key beside a real database would start a check that cannot
+	// decrypt anything and may still pass.
+	fresh := true
 	for _, db := range a.Data.SQLite {
 		src := filepath.Join(a.Data.Dir, db)
 		if _, err := os.Stat(src); errors.Is(err, os.ErrNotExist) {
 			run.Logf("preflight: %s does not exist yet; the new version starts it empty", db)
 			continue
 		}
+		fresh = false
 		if err := sqlitesnap.Snapshot(src, filepath.Join(scratch, db)); err != nil {
 			return err
 		}
 		run.Logf("preflight: snapshot of %s", db)
 	}
 	for _, c := range p.Copy {
+		if _, err := os.Stat(filepath.Join(a.Data.Dir, c)); fresh && errors.Is(err, os.ErrNotExist) {
+			run.Logf("preflight: %s does not exist yet (fresh install); not copied", c)
+			continue
+		}
 		if err := copyPath(ctx, filepath.Join(a.Data.Dir, c), filepath.Join(scratch, c)); err != nil {
 			return err
 		}
