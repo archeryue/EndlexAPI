@@ -107,8 +107,7 @@ func (e *Engine) preflight(ctx context.Context, run *Run, a *config.App, img, sh
 	if err := e.rt.Create(ctx, spec); err != nil {
 		return err
 	}
-	url := e.healthURL(a, p.HostPort)
-	r, err := health.WaitFor(ctx, url, sha, a.Health.Timeout.Duration, a.Health.Interval.Duration)
+	r, err := e.waitUp(ctx, a, name, p.HostPort, sha)
 	if err != nil {
 		e.logTail(ctx, run, name)
 		return err
@@ -290,7 +289,7 @@ func (e *Engine) replace(ctx context.Context, run *Run, a *config.App, img, sha,
 
 	labels := map[string]string{LabelPrevious: oldRef}
 	if err := e.startLive(ctx, run, a, img, labels); err == nil {
-		err = e.verify(ctx, run, a, port, sha, a.Host)
+		err = e.verify(ctx, run, a, a.Name, port, sha, a.Host)
 		if err == nil {
 			summary := img + " is live"
 			if refreshMirror && a.Mirror != nil && oldRef != "" && snapID != "" {
@@ -321,7 +320,7 @@ func (e *Engine) bringBack(ctx context.Context, run *Run, a *config.App, oldRef,
 	labels := map[string]string{LabelPrevious: oldLabels[LabelPrevious]}
 	err := e.startLive(ctx, run, a, oldRef, labels)
 	if err == nil {
-		err = e.verify(ctx, run, a, a.Container.HostPort, oldSHA, a.Host)
+		err = e.verify(ctx, run, a, a.Name, a.Container.HostPort, oldSHA, a.Host)
 	}
 	if err == nil {
 		return StateRolledBack, cause.Error() + "; " + oldRef + " is live again"
@@ -345,7 +344,7 @@ func (e *Engine) bringBack(ctx context.Context, run *Run, a *config.App, oldRef,
 	}
 	err = e.startLive(ctx, run, a, oldRef, labels)
 	if err == nil {
-		err = e.verify(ctx, run, a, a.Container.HostPort, oldSHA, a.Host)
+		err = e.verify(ctx, run, a, a.Name, a.Container.HostPort, oldSHA, a.Host)
 	}
 	if err != nil {
 		return StateBroken, "rollback with restored data failed: " + err.Error()

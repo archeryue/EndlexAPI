@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/archeryue/EndlexAPI/internal/config"
-	"github.com/archeryue/EndlexAPI/internal/health"
 	"github.com/archeryue/EndlexAPI/internal/sqlitesnap"
 )
 
@@ -75,7 +74,7 @@ func (e *Engine) refreshMirror(ctx context.Context, run *Run, a *config.App, img
 		return err
 	}
 	sha := e.imageSHA(ctx, img)
-	r, err := health.WaitFor(ctx, e.healthURL(a, m.HostPort), sha, a.Health.Timeout.Duration, a.Health.Interval.Duration)
+	r, err := e.waitUp(ctx, a, name, m.HostPort, sha)
 	if err != nil {
 		e.logTail(ctx, run, name)
 		return fmt.Errorf("mirror did not come up: %w", err)

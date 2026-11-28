@@ -94,12 +94,25 @@ func short(s string) string {
 
 // WaitFor polls url until it is healthy and built from want, or timeout passes.
 func WaitFor(ctx context.Context, url, want string, timeout, interval time.Duration) (Result, error) {
+	return WaitWhile(ctx, url, want, timeout, interval, nil)
+}
+
+// WaitWhile is WaitFor that gives up as soon as alive reports the process is
+// gone. A container that exits at once would otherwise be waited for until the
+// timeout — during a release, that is the site down for the whole of it before
+// the rollback even starts.
+func WaitWhile(ctx context.Context, url, want string, timeout, interval time.Duration, alive func(context.Context) error) (Result, error) {
 	deadline := time.Now().Add(timeout)
 	var last Result
 	for {
 		last = Check(ctx, url, 5*time.Second)
 		if last.Matches(want) {
 			return last, nil
+		}
+		if alive != nil {
+			if err := alive(ctx); err != nil {
+				return last, err
+			}
 		}
 		if time.Now().After(deadline) {
 			if last.OK {

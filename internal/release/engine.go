@@ -384,12 +384,32 @@ func (e *Engine) logTail(ctx context.Context, run *Run, name string) {
 	}
 }
 
+// waitUp waits for the container `name` to answer health on port with sha, and
+// stops waiting the moment the container is no longer running.
+func (e *Engine) waitUp(ctx context.Context, a *config.App, name string, port int, sha string) (health.Result, error) {
+	return health.WaitWhile(ctx, e.healthURL(a, port), sha, a.Health.Timeout.Duration, a.Health.Interval.Duration,
+		func(ctx context.Context) error {
+			c, err := e.inspect(ctx, name)
+			if err != nil {
+				return nil // cannot tell; keep waiting for health
+			}
+			if c == nil {
+				return fmt.Errorf("%s is gone", name)
+			}
+			switch c.State {
+			case "exited", "dead", "restarting", "removing":
+				return fmt.Errorf("%s stopped before it was healthy (%s)", name, c.State)
+			}
+			return nil
+		})
+}
+
 // verify waits for health on the new version, requires it to stay healthy, and checks
 // the public hostname answers too.
-func (e *Engine) verify(ctx context.Context, run *Run, a *config.App, port int, sha, host string) error {
+func (e *Engine) verify(ctx context.Context, run *Run, a *config.App, name string, port int, sha, host string) error {
 	url := e.healthURL(a, port)
 	run.Logf("verify: waiting for %s to report %s", url, short(sha))
-	r, err := health.WaitFor(ctx, url, sha, a.Health.Timeout.Duration, a.Health.Interval.Duration)
+	r, err := e.waitUp(ctx, a, name, port, sha)
 	if err != nil {
 		return err
 	}

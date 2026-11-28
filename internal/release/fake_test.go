@@ -121,6 +121,18 @@ func (f *fakeDocker) Create(_ context.Context, s docker.Spec) error {
 			return err
 		}
 	}
+	if beh["test.exit"] != "" {
+		// Starts, then exits at once: nothing ever listens on its port.
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.containers[s.Name] = &fakeContainer{
+			c: docker.Container{ID: fmt.Sprintf("%s-%d", s.Name, len(f.created)), Name: s.Name, Image: s.Image,
+				State: "exited", StartedAt: time.Now(), Labels: s.Labels},
+			s: s,
+		}
+		f.created = append(f.created, s.Name)
+		return nil
+	}
 	passive := false
 	for _, e := range s.Env {
 		if e == "APP_PASSIVE=1" {

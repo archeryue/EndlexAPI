@@ -339,6 +339,40 @@ func TestFailedRedeployOfTheCandidateDropsIt(t *testing.T) {
 	}
 }
 
+// A version that exits as soon as it starts is a failure the moment it exits,
+// not when the health timeout runs out: in preflight that is only time, during
+// a switch it is the site down for the whole timeout before the rollback.
+func TestAContainerThatExitsFailsAtOnce(t *testing.T) {
+	r := newRig(t, config.ModeExclusive, func(a *config.App) {
+		a.Health.Timeout = config.Duration{Duration: 30 * time.Second}
+		withPreflightCopy(t)(a)
+	})
+	r.release("main")
+
+	r.f.behaviour[shaB] = map[string]string{"test.exit": "1"}
+	start := time.Now()
+	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateFailed)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("preflight waited %s for a container that had exited", took)
+	}
+	if !strings.Contains(info.Summary, "stopped before it was healthy (exited)") {
+		t.Fatalf("summary %q", info.Summary)
+	}
+
+	// The same failure past preflight (preflight off): the switch rolls back
+	// at once, and the old version is live again.
+	r.a.Preflight = nil
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateDone)
+	start = time.Now()
+	r.do(func() (*Run, error) { return r.e.Switch("octopus") }, StateRolledBack)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("switch took %s to give up on a container that had exited", took)
+	}
+	if got := r.liveImage(); got != tagFor(shaA) {
+		t.Fatalf("live %s after the rollback", got)
+	}
+}
+
 func TestDrainWaitsForIdleAndTimesOutSafely(t *testing.T) {
 	tok := filepath.Join(t.TempDir(), "token")
 	os.WriteFile(tok, []byte("s3cret\n"), 0o600)

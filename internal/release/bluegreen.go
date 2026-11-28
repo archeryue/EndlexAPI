@@ -69,7 +69,7 @@ func (e *Engine) startSlot(ctx context.Context, run *Run, a *config.App, slot, i
 		return err
 	}
 	sha := e.imageSHA(ctx, img)
-	r, err := health.WaitFor(ctx, e.healthURL(a, slotPort(a, slot)), sha, a.Health.Timeout.Duration, a.Health.Interval.Duration)
+	r, err := e.waitUp(ctx, a, name, slotPort(a, slot), sha)
 	if err != nil {
 		e.logTail(ctx, run, name)
 		if rerr := e.rt.Remove(ctx, name); rerr != nil {
