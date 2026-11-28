@@ -1,4 +1,4 @@
-# Station — a local deploy & rollback console
+# EndlexAPI — a local deploy & rollback console
 
 Design notes. First draft 2026-11-27; revised the same day after reading the Octopus code and
 the live deployment, and after testing the Caddy mechanics against a real Caddy (v2.11.9).
@@ -69,7 +69,7 @@ K3s was considered and rejected.
 | Requirement | Docker + Caddy | K3s |
 | --- | --- | --- |
 | Web release UI | hand-written | hand-written (same work either way) |
-| Always-on | restart policy + stationd watchdog | `restartPolicy` + probes |
+| Always-on | restart policy + EndlexAPI watchdog | `restartPolicy` + probes |
 | **Blue-green** | **one PATCH to the Caddy admin API** | **not native** — needs Argo Rollouts, or flipping a Service selector by hand |
 | Rollback | old slot / old image still there | `rollout undo`, but that is a rolling update, not blue-green |
 | 5 sites | 5 containers | 5 × (Deployment + Service + Ingress) |
@@ -90,7 +90,7 @@ operator; running other people's code here.
 
 Kamal 2 is the closest existing tool (zero-downtime proxy, `kamal rollback`), but it is a
 CLI with no page, and its previous container is stopped rather than kept warm. Coolify and
-Dokploy bring a page but also their own database and platform. stationd is written by hand
+Dokploy bring a page but also their own database and platform. EndlexAPI is written by hand
 so every detail stays under my control and can be changed at any time.
 
 ---
@@ -102,7 +102,7 @@ Internet
    │
 Cloudflare  (DNS · TLS · Access)
    │  tunnel
-cloudflared ─────────────── station.endlex.ai ──▶ stationd   127.0.0.1:8099
+cloudflared ─────────────── station.endlex.ai ──▶ EndlexAPI   127.0.0.1:8099
    │  *.endlex.ai                                   │ Docker socket · Caddy admin API
    ▼                                                ▼
 Caddy  127.0.0.1:8088  (HTTP only, host routing)   docker
@@ -112,11 +112,11 @@ Caddy  127.0.0.1:8088  (HTTP only, host routing)   docker
    └── a.endlex.ai     ──▶ site-a-blue :8010 / site-a-green :8011   (bluegreen)
                                      shared infra: postgres (docker, 127.0.0.1:5432)
 
-host systemd: cloudflared · caddy · stationd · docker
+host systemd: cloudflared · caddy · endlexapi · docker
 ```
 
 Ports above are proposals. Four host components, all under systemd, none of them
-deployed by stationd: **cloudflared, Caddy, stationd, Docker.** Every app runs in Docker.
+deployed by EndlexAPI: **cloudflared, Caddy, EndlexAPI, Docker.** Every app runs in Docker.
 
 ---
 
@@ -130,7 +130,7 @@ happens entirely on this machine.
 ```yaml
 # ~/.cloudflared/config.yml
 ingress:
-  - hostname: station.endlex.ai      # the console — straight to stationd, bypassing Caddy
+  - hostname: station.endlex.ai      # the console — straight to EndlexAPI, bypassing Caddy
     service: http://127.0.0.1:8099
   - hostname: "*.endlex.ai"          # every site — Caddy routes by Host
     service: http://127.0.0.1:8088
@@ -139,8 +139,8 @@ ingress:
 
 Plus one proxied DNS record, `*.endlex.ai` → the tunnel.
 
-- A new site is one entry in `apps.yaml`; stationd adds the Caddy route. Cloudflare is not
-  touched, so **stationd holds no Cloudflare credentials** and has no dependency on its API.
+- A new site is one entry in `apps.yaml`; EndlexAPI adds the Caddy route. Cloudflare is not
+  touched, so **EndlexAPI holds no Cloudflare credentials** and has no dependency on its API.
 - Editing a locally-managed cloudflared config needs a cloudflared restart, which drops
   every site at once. The wildcard means that almost never happens.
 - **The console bypasses Caddy** so it stays reachable when Caddy is the thing that needs
@@ -206,20 +206,20 @@ loopback.
    caddy run --config /etc/caddy/boot.json --resume
    ```
    with `XDG_CONFIG_HOME` set explicitly in the unit, so `autosave.json` has a known path.
-2. **stationd writes the routes** through the admin API: `<app>-route` and
+2. **EndlexAPI writes the routes** through the admin API: `<app>-route` and
    `<app>-upstream`. Switching a `bluegreen` app is one field:
    `PATCH /id/<app>-upstream/dial`.
 3. **`trusted_proxies` is mandatory.** Without it Caddy rewrites `X-Forwarded-Proto`, and
    Octopus builds its OAuth redirect URI from that header
    (`server/routers/connectors.py:91`) — connector sign-in would get an `http://` callback.
    Also set `client_ip_headers` to `CF-Connecting-IP` so logs show real clients.
-4. **Reconcile on stationd start.** Read `/config/`; an existing route is left alone; a
+4. **Reconcile on EndlexAPI start.** Read `/config/`; an existing route is left alone; a
    missing one (autosave lost) is recreated pointing at a running, healthy slot and flagged
    in the UI as *rebuilt — confirm*.
-5. **No lost updates.** One lock per app inside stationd; every config write carries
+5. **No lost updates.** One lock per app inside EndlexAPI; every config write carries
    `If-Match`; a 412 means re-read and retry.
 6. **Nobody runs `caddy reload` or edits the boot config to change routes.** All route
-   changes go through stationd.
+   changes go through EndlexAPI.
 
 ---
 
@@ -227,7 +227,7 @@ loopback.
 
 - **An image tag is a release.** `docker images` is the rollback list; rolling back is
   running an older tag.
-- **One driver in stationd** for logs, restarts, health and limits.
+- **One driver in EndlexAPI** for logs, restarts, health and limits.
 - **Dependencies live in the image**, not in host paths — no more venvs broken by a
   directory rename.
 
@@ -283,7 +283,7 @@ writes durable state outside the mounts — but also blocks agents' `pip install
 
 $$\textbf{Derive state. Do not store it.}$$
 
-stationd has **no database of its own.**
+EndlexAPI has **no database of its own.**
 
 | Question | Source of truth |
 | --- | --- |
@@ -307,7 +307,7 @@ layer is deleted with the container — which is exactly what every release and 
 does.
 
 - **Bind mounts of host directories, not named volumes.** Stored paths stay valid, and
-  stationd and I can reach the files directly (named volumes live under
+  EndlexAPI and I can reach the files directly (named volumes live under
   `/var/lib/docker/volumes/`, root-only).
 - **Mount whole directories**, never a lone `.db` file — SQLite's `-wal` and `-shm` must sit
   beside it.
@@ -328,8 +328,8 @@ For Octopus the whole of its state is `~/.octopus-dev/`: the main and metrics da
   rewriting `server/db/*` (hand-written SQL and migrations) for multi-writer concurrency
   Octopus cannot use.
 - **Other apps choose per app.** Anything that wants Postgres uses **one shared Postgres**
-  (Docker, `127.0.0.1` only, on a `station` Docker network), with a database and a role per
-  app. It is infrastructure: long-running, never blue-greened, not released by stationd.
+  (Docker, `127.0.0.1` only, on an `endlexapi` Docker network), with a database and a role per
+  app. It is infrastructure: long-running, never blue-greened, not released by EndlexAPI.
 
 ### Snapshots
 
@@ -337,10 +337,10 @@ Pre-switch snapshots live outside every app's data directory, so apps never see 
 they are not backed up twice:
 
 ```
-~/station/snapshots/<app>/<timestamp>-<from-tag>.db
+~/.endlexapi/snapshots/<app>/<timestamp>-<from-tag>.db
 ```
 
-stationd keeps the last N per app.
+EndlexAPI keeps the last N per app.
 
 ---
 
@@ -402,7 +402,7 @@ affected.
       run the new image against the scratch copy, on a spare port, in preflight mode
       wait for /healthz, check /version, run smoke checks
       fail -> discard scratch, report; production untouched
-3.  snapshot the live DBs into ~/station/snapshots/<app>/
+3.  snapshot the live DBs into ~/.endlexapi/snapshots/<app>/
 4.  stop the old container; wait until it has exited  (hard guard: never two at once)
 5.  start the new image against the live data
 6.  /healthz passes -> done; refresh the mirror (if configured) with the outgoing
@@ -432,9 +432,9 @@ Data cannot be literally shared: that is two Octopus processes on one database, 
 section above rules out. So:
 
 - **Version:** the image that was live before the current one. After a release passes its
-  post-start check, stationd recreates the mirror container from the outgoing tag. If the
+  post-start check, EndlexAPI recreates the mirror container from the outgoing tag. If the
   live site is later rolled back, the mirror is left as it is.
-- **Data:** a copy in `~/station/mirror/octopus/data/`, **mounted inside the container at
+- **Data:** a copy in `~/.endlexapi/mirror/octopus/data/`, **mounted inside the container at
   `/home/start-up/.octopus-dev`**. Every absolute path stored in the database resolves,
   and none of them can reach the live sandboxes or workspaces. `serve.env` works unchanged.
 - **Refresh at release:** the mirror gets the **pre-switch snapshot** (release step 3) — the
@@ -455,7 +455,7 @@ section above rules out. So:
   fails cleanly. Stored connector secrets still decrypt (`master.key` is copied), which is
   why passive mode must block outbound actions.
 - **State is derived, as everywhere:** mirror version = the container's image tag; data
-  age = a `station.snapshot=<timestamp>` label set when the container is created.
+  age = a `endlexapi.snapshot=<timestamp>` label set when the container is created.
 - Routed like any site: `bak.endlex.ai` → Caddy → `127.0.0.1:8080`.
 
 ---
@@ -468,16 +468,16 @@ Every app implements:
 
 - `GET /healthz` — 200 only when it can actually serve: the database answers, migrations
   are done. Not a constant.
-- `GET /version` — the git SHA it was built from, so stationd can confirm the right image
+- `GET /version` — the git SHA it was built from, so EndlexAPI can confirm the right image
   is live.
 
-### What stationd does with it
+### What EndlexAPI does with it
 
 1. **Release:** poll `/healthz` until timeout before any traffic moves (bluegreen) or as
    the preflight and post-start gate (exclusive).
 2. **Watchdog:** every 10–30 s per app over loopback. Docker's restart policy only acts
    when a process **exits**; a hung, alive, unhealthy container is left alone by plain
-   Docker. After N consecutive failures stationd restarts the container and records it;
+   Docker. After N consecutive failures EndlexAPI restarts the container and records it;
    repeated restarts within a window stop and alert instead of looping. Paused during a
    release of that app.
 3. **External probe:** the same check through the public hostname, so a dead tunnel or a
@@ -504,7 +504,7 @@ apps:
     mirror:
       host: bak.endlex.ai
       port: 8080
-      data: /home/start-up/station/mirror/octopus/data   # mounted at /home/start-up/.octopus-dev
+      data: /home/start-up/.endlexapi/mirror/octopus/data   # mounted at /home/start-up/.octopus-dev
       nightly_refresh: true                              # only when schema_migrations match
 
   - name: site-a
@@ -520,7 +520,7 @@ never part of an app's compose project.
 
 ---
 
-## stationd API
+## EndlexAPI API
 
 ```
 GET  /apps                      list · current version · health · external reachability
@@ -538,7 +538,7 @@ things do not, and every added dependency raises the chance that it is the thing
 
 ## Implementation
 
-**Go.** A single static binary with no runtime dependencies.
+**Go.** A single static binary with no runtime dependencies. Binary and systemd unit: `endlexapi`.
 
 | Concern | Choice |
 | --- | --- |
@@ -554,11 +554,9 @@ things do not, and every added dependency raises the chance that it is the thing
 A React or Next frontend would give this tool **its own build pipeline** — npm, a bundler,
 a node toolchain — which is precisely the bootstrap irony the design exists to avoid. The
 break-glass console must not be the most fragile thing on the box. Server-rendered
-templates compiled in with `embed` mean deploying stationd is copying one file, with no
+templates compiled in with `embed` mean deploying EndlexAPI is copying one file, with no
 build step that can fail independently and nothing to serve separately. If the interface
 later needs to feel live, reach for **htmx** before a framework.
-
-> `stationd` is a working name.
 
 ---
 
@@ -566,27 +564,27 @@ later needs to feel live, reach for **htmx** before a framework.
 
 $$\textbf{Bind to 127.0.0.1. Reach it through Cloudflare Access.}$$
 
-stationd can redeploy and restart everything on the box. It talks to the Docker socket, so
+EndlexAPI can redeploy and restart everything on the box. It talks to the Docker socket, so
 it runs as root or in the `docker` group — effectively root either way.
 
 - **Listens on loopback only.** The only ways in are cloudflared (`station.endlex.ai`) and
   an SSH tunnel.
 - **`station.endlex.ai` sits behind a Cloudflare Access policy** allowing only my identity.
-  stationd also verifies the `Cf-Access-Jwt-Assertion` header against the team's Access
+  EndlexAPI also verifies the `Cf-Access-Jwt-Assertion` header against the team's Access
   keys, so a misconfigured Access policy fails closed instead of open.
 - **SSH tunnel is the fallback** for when Cloudflare itself is the problem.
-- No login page, no session handling, no passwords in stationd.
+- No login page, no session handling, no passwords in EndlexAPI.
 
 ---
 
 ## Bootstrap discipline
 
-$$\textbf{stationd does not deploy stationd.}$$
+$$\textbf{EndlexAPI does not deploy EndlexAPI.}$$
 
 It is updated by a Makefile or `systemctl restart`, by hand. Otherwise the bootstrap
 problem moves up one level, onto the component that is supposed to be the last line of
 defence. **The same applies to Caddy, cloudflared and the shared Postgres.** Their
-configuration changes rarely and by hand; stationd only drives Caddy's routes through its
+configuration changes rarely and by hand; EndlexAPI only drives Caddy's routes through its
 API.
 
 ### Rollback of code is not rollback of state
@@ -597,7 +595,7 @@ proven itself. **Never ship a schema the previous version cannot read.** In `blu
 mode both versions use the same data at the same time, so this is a hard requirement there.
 
 For SQLite apps the pre-switch snapshot is a last resort: restoring it loses everything
-written since the switch, so stationd shows that window and asks for confirmation. It is
+written since the switch, so EndlexAPI shows that window and asks for confirmation. It is
 never automatic.
 
 ---
@@ -608,13 +606,13 @@ never automatic.
 2. Install Caddy with the JSON boot config and `--resume`; point the `*.endlex.ai` ingress
    and DNS at it; keep explicit cloudflared rules until each host is proven through Caddy.
    Add the second cloudflared connector.
-3. Build stationd: Caddy routes, watchdog, external probe, the six operations.
+3. Build EndlexAPI: Caddy routes, watchdog, external probe, the six operations.
 4. Octopus-side: Dockerfile with the agent toolchain, `/healthz` that checks the database,
    `/version`, passive mode (`OCTOPUS_PASSIVE=1`) with its banner.
-5. Move Octopus (`octo.endlex.ai`, `~/.octopus-dev`) into Docker under stationd,
+5. Move Octopus (`octo.endlex.ai`, `~/.octopus-dev`) into Docker under EndlexAPI,
    `exclusive` mode.
 6. Retire the old `bak` install (`octopus.service`, `~/Octopus`, `~/octopus.db`,
-   `~/.octopus/`): archive its data, then let the first release under stationd create the
+   `~/.octopus/`): archive its data, then let the first release under EndlexAPI create the
    mirror on `bak.endlex.ai`.
 7. Move Endlex and the remaining sites into Docker; pick `bluegreen` or `exclusive` per app.
 8. Rebind `subtitle-pg` to `127.0.0.1`, or fold it into the shared Postgres.
@@ -630,6 +628,7 @@ never automatic.
   [The mirror](#the-mirror-bakendlexai).
 - Where do images get built — here, or in CI and pulled? Building locally is simpler and
   avoids registry credentials, but ties releases to the workstation being up.
+- The console hostname: `station.endlex.ai` predates the EndlexAPI name; keep it or rename.
 - Automatic switch after a passing check, or always manual?
 - How many old image tags and snapshots to keep before pruning.
 - Read-only root filesystem for app containers: enforce, or observe first.

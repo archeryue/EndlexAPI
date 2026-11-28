@@ -5,13 +5,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Status
 
 Design stage only — there is no code, build, or test setup yet. The design lives in
-`docs/station-design.md`; read it before implementing anything. When code is added, update
+`docs/design.md`; read it before implementing anything. When code is added, update
 this file with the real build/test commands.
 
 ## What this repo is
 
 Personal services hosted on one workstation (WSL2, Ubuntu 24.04, systemd). The first
-component is **stationd** (working name): a local deploy & rollback console for Octopus and
+component is **EndlexAPI** (binary and systemd unit: `endlexapi`): a local deploy & rollback console for Octopus and
 ~5 other sites, all published through Cloudflare. One machine, one operator — not
 Kubernetes and not an off-the-shelf tool (both rejected deliberately; see the design doc).
 
@@ -22,9 +22,9 @@ code is at `~/octopus-user-1.0` (live install, data in `~/.octopus-dev/`).
 ## Architecture (from the design)
 
 - `Cloudflare → cloudflared (wildcard *.endlex.ai) → Caddy 127.0.0.1 (HTTP only) → app
-  containers`. `station.endlex.ai` goes straight from cloudflared to stationd, bypassing
+  containers`. `station.endlex.ai` goes straight from cloudflared to EndlexAPI, bypassing
   Caddy, behind Cloudflare Access.
-- Host components under systemd: cloudflared, Caddy, stationd, Docker. Every app runs in
+- Host components under systemd: cloudflared, Caddy, EndlexAPI, Docker. Every app runs in
   Docker; data lives in host bind mounts at the same paths, never in images.
 - Two per-app modes: `bluegreen` (two live slots, switched by `PATCH /id/<app>-upstream/dial`
   on the Caddy admin API) and `exclusive` (single process: preflight on a DB snapshot, then
@@ -45,6 +45,6 @@ code is at `~/octopus-user-1.0` (live install, data in `~/.octopus-dev/`).
   (no cgo) for snapshots, `yaml.v3`, `html/template` + `embed`. No JS build pipeline; htmx
   if interactivity is needed.
 - **Loopback only.** Verify `Cf-Access-Jwt-Assertion`; no login page or session code.
-- **stationd never deploys stationd, Caddy, cloudflared or the shared Postgres.**
+- **EndlexAPI never deploys EndlexAPI, Caddy, cloudflared or the shared Postgres.**
 - SQLite: snapshot via backup API / `VACUUM INTO`, never `cp`; never on `/mnt/*` (drvfs).
 - Rollback doesn't undo data changes: migrations must be backward compatible.
