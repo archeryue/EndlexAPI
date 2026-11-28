@@ -73,7 +73,7 @@ and staging (which goes through Caddy).
 | `~/.octopus-dev/deploy-token` | the token EndlexAPI uses to drain Octopus (mode 600) |
 | `~/endlex-data/` | EndlexWDB data (runs, checkpoints), mounted into `endlexwdb` at the same path |
 | `~/EndlexWDB/.env` | EndlexWDB settings, including its write token (the container's `env_file`; gitignored, mode 600) |
-| `~/EndlexWDB` | EndlexWDB source (GitHub `archeryue/Endlex`, Python package `endlex`), what builds are made from |
+| `~/EndlexWDB` | EndlexWDB source (GitHub `archeryue/EndlexWDB`, Python package `endlex`), what builds are made from |
 | `~/DeployEndlex/config.yml` | tunnel ingress, the source of truth; `./apply.sh` installs it |
 | `~/.cloudflared/config.yml` | the installed copy, with dated `.bak.*` copies beside it; never edit it directly |
 
