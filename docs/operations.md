@@ -19,7 +19,7 @@ The order, if the box is ever rebuilt. Each step names the section below that co
 3. `~/.endlexapi/apps.yaml` from `deploy/apps.example.yaml`. Generate the boot config with `endlexapi caddy-boot -config ~/.endlexapi/apps.yaml > ~/.endlexapi/caddy/boot.json`.
 4. Every app's drain token (`head -c 32 /dev/urandom | base64 > …; chmod 600 …`), then `endlexapi check -config ~/.endlexapi/apps.yaml`.
 5. The units ("The systemd units"), then `sudo systemctl enable --now caddy endlexapi`.
-6. A Cloudflare Access application for `api.endlex.ai` ("The console"), its `access:` block in `apps.yaml`, then the cloudflared rule for `api.endlex.ai`.
+6. A Cloudflare Access application for `api.endlex.ai` ("The console"), its `access:` block in `apps.yaml`, then `./apply.sh` in `~/DeployEndlex` (the rule for `api.endlex.ai` is already there).
 7. Deploy and switch each app from the console.
 
 ---
@@ -68,7 +68,8 @@ and staging (which goes through Caddy).
 | `~/.octopus-dev/` | live Octopus data, mounted into the container at the same path |
 | `~/.octopus-dev/serve.env` | live Octopus settings (the container's `env_file`) |
 | `~/.octopus-dev/deploy-token` | the token EndlexAPI uses to drain Octopus (mode 600) |
-| `~/.cloudflared/config.yml` | tunnel ingress, edited by hand, with dated `.bak.*` copies beside it |
+| `~/DeployEndlex/config.yml` | tunnel ingress, the source of truth; `./apply.sh` installs it |
+| `~/.cloudflared/config.yml` | the installed copy, with dated `.bak.*` copies beside it; never edit it directly |
 
 Ports, all loopback except where noted:
 
@@ -115,8 +116,8 @@ docker logs --tail 100 octopus
 
 How it is protected, in two layers:
 - **Cloudflare Access application "EndlexAPI"** (Zero Trust → Access → Applications).
-  Its policy allows one email address. Team domain:
-  `<team>.cloudflareaccess.com`. An unauthenticated request never reaches
+  Its policy allows one email address. The team domain and the AUD tag live only in
+  `~/.endlexapi/apps.yaml`, never in this repo. An unauthenticated request never reaches
   the box: Access answers 302 to its login page.
 - **EndlexAPI checks the Access JWT on every request**: the `access:` block in
   `apps.yaml` (team domain and the application's AUD tag). Local requests are checked
@@ -174,19 +175,17 @@ tar -xzf caddy_${V}_linux_amd64.tar.gz caddy && install -m 0755 caddy ~/.local/b
 sudo systemctl restart caddy
 ```
 
-**cloudflared config.** A restart drops **every** site. With `systemctl restart`
-that is about 37 s, because cloudflared waits out a 30 s grace period for open
-connections before it exits. Killing it instead takes about 5 to 7 s: systemd brings it
-back after `RestartSec=5`. Validate first:
+**cloudflared config.** The source of truth is the **DeployEndlex** repo
+(`~/DeployEndlex/config.yml`, a local git repo with no remote). Its `apply.sh` copies
+that file over `~/.cloudflared/config.yml`, so a change made only to the live file gets
+silently reverted the next time someone runs it. Edit `~/DeployEndlex/config.yml`,
+commit, then run `./apply.sh`. The script validates the file, backs up the live copy,
+installs it, creates the DNS routes, restarts cloudflared and probes every hostname.
 
-```bash
-cp -p ~/.cloudflared/config.yml ~/.cloudflared/config.yml.bak.$(date +%Y%m%d-%H%M%S)
-$EDITOR ~/.cloudflared/config.yml
-cloudflared tunnel --config ~/.cloudflared/config.yml ingress validate
-cloudflared tunnel --config ~/.cloudflared/config.yml ingress rule https://octo.endlex.ai
-cloudflared tunnel route dns octopus <new-host>.endlex.ai    # a new hostname only
-sudo systemctl kill -s KILL cloudflared     # not `restart`: see above
-```
+A restart drops **every** site. With `systemctl restart` that is about 37 s, because
+cloudflared waits out a 30 s grace period for open connections before it exits.
+`apply.sh` kills it instead, and systemd brings it back after `RestartSec=5`, for about
+5 to 7 s. Do it at a quiet time.
 
 **The systemd units.** After changing a file in `deploy/`:
 
