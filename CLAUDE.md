@@ -43,6 +43,10 @@ component is **EndlexAPI** (binary and systemd unit: `endlexapi`): a local deplo
 ~5 other sites, all published through Cloudflare. One machine, one operator — not
 Kubernetes and not an off-the-shelf tool (both rejected deliberately; see the design doc).
 
+Architecture: `docs/architecture.md` — the system as built (context diagram, components,
+state model, release flows, the app contract, security model, failure modes). No secrets
+in it or anywhere in the repo: identifiers and credentials live only on the host.
+
 Operations: `docs/operations.md` is the runbook. It covers what is installed where, what keeps
 each piece alive across crashes and reboots, the console (api.endlex.ai, behind Cloudflare
 Access), upgrades and recovery. Update it in the same commit as any change to the setup.

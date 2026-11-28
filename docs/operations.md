@@ -1,6 +1,7 @@
 # Operations — what keeps this box running
 
-The runbook. `design.md` says why things are built the way they are. This file says what
+The runbook. `design.md` says why things are built the way they are, and
+`architecture.md` how they fit together. This file says what
 is installed, what brings each piece back after a crash or a reboot, and what to type
 when something is wrong. Keep it current: change it in the same commit as the change it
 describes.
