@@ -1,0 +1,75 @@
+# EndlexAPI configuration — copy to ~/.endlexapi/apps.yaml.
+# Validate with `endlexapi check`. Every field and default: internal/config/config.go.
+
+listen: 127.0.0.1:8099            # loopback only; cloudflared and SSH tunnels reach it
+state_dir: /home/start-up/.endlexapi
+
+caddy:
+  admin: http://localhost:2019
+  server: main
+  listen: 127.0.0.1:8088          # where cloudflared's *.endlex.ai ingress points
+
+# Cloudflare Access in front of station.endlex.ai. Omit only while reaching EndlexAPI
+# exclusively through an SSH tunnel.
+access:
+  team_domain: TEAM.cloudflareaccess.com
+  aud: ACCESS-APPLICATION-AUD-TAG
+
+watchdog:
+  interval: 15s
+  failures: 3                     # consecutive failed probes before a restart
+  max_restarts: 3                 # per window, then give up and alert
+  window: 10m
+
+apps:
+  # Octopus: single-process, so `exclusive`. Requires the Octopus-side work in its
+  # docs/plans/deploy-pipeline.md (Dockerfile, /health with sha, OCTOPUS_PASSIVE, drain).
+  - name: octopus
+    mode: exclusive
+    host: octo.endlex.ai
+    source:
+      repo: git@github.com:archeryue/Octopus.git
+      ref: main
+    health: { path: /health, timeout: 90s }
+    container:
+      port: 8090                  # OCTOPUS_PORT in serve.env
+      host_port: 8090
+      user: "1000:1000"
+      env_file: /home/start-up/.octopus-dev/serve.env
+      volumes:                    # same paths inside and out: the database stores them
+        - /home/start-up/.octopus-dev:/home/start-up/.octopus-dev
+        - /home/start-up/.claude:/home/start-up/.claude
+        - /home/start-up/.claude.json:/home/start-up/.claude.json
+        - /home/start-up/.config/gcloud:/home/start-up/.config/gcloud
+      init: true
+      stop_timeout: 30s
+    drain:
+      token_file: /home/start-up/.endlexapi/secrets/octopus-deploy-token
+      timeout: 10m
+    data:
+      dir: /home/start-up/.octopus-dev
+      sqlite: [octopus.db, octopus-metrics.db]
+    preflight:
+      host_port: 8092
+      copy: [master.key]          # so stored secrets decrypt as they do live
+      volumes: ["${SCRATCH}:/home/start-up/.octopus-dev"]   # no CLI sign-in mounted
+      env: { OCTOPUS_PASSIVE: "1" }
+      smoke: [/, /api/auth/state]    # unauthenticated; reads the database
+    mirror:                       # bak.endlex.ai: previous stable version, passive, own data copy
+      host: bak.endlex.ai
+      host_port: 8080
+      dir: /home/start-up/.endlexapi/mirror/octopus/data
+      volumes: ["${MIRROR}:/home/start-up/.octopus-dev"]    # no ~/.claude, no gcloud
+      env: { OCTOPUS_PASSIVE: "1" }
+      exclude: [codex-serve]      # Codex sign-in must never be copied into the mirror
+      nightly: "04:30"            # only when the live schema still equals the mirror's
+
+  # A stateless site, safe to run twice side by side.
+  # - name: site-a
+  #   mode: bluegreen
+  #   host: a.endlex.ai
+  #   source: { repo: git@github.com:archeryue/site-a.git }
+  #   health: { path: /health }
+  #   ports: [8010, 8011]
+  #   container: { port: 8000, user: "1000:1000" }
+  #   auto_switch: false

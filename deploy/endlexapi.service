@@ -1,0 +1,28 @@
+# EndlexAPI — installed and restarted by hand (`make install`, then
+# `sudo systemctl restart endlexapi`). It never deploys itself.
+#
+#   sudo install -m 0644 deploy/endlexapi.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now endlexapi
+
+[Unit]
+Description=EndlexAPI — deploy & rollback console
+After=network-online.target docker.service caddy.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=start-up
+# Membership of the docker group is what lets it manage containers (effectively root).
+SupplementaryGroups=docker
+ExecStart=/home/start-up/.local/bin/endlexapi serve -config /home/start-up/.endlexapi/apps.yaml
+Restart=always
+RestartSec=5
+# On stop it waits for a running deploy/switch/rollback to finish rather than
+# abandoning a release halfway; allow for a full drain (10 min) plus the switch.
+TimeoutStopSec=15min
+# git (fetching source) and docker (building) are run as subprocesses.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=multi-user.target

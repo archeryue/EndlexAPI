@@ -1,0 +1,27 @@
+# Caddy for EndlexAPI: HTTP only, on loopback, behind cloudflared. Routes are added by
+# EndlexAPI through the admin API and persisted by --resume; the boot config holds only
+# what never changes. Never `caddy reload` and never edit routes into boot.json.
+#
+#   endlexapi caddy-boot > /home/start-up/.endlexapi/caddy/boot.json
+#   sudo install -m 0644 deploy/caddy.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now caddy
+
+[Unit]
+Description=Caddy (routes managed by EndlexAPI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=start-up
+# --resume: start from autosave.json (the live routes) when it exists, else boot.json.
+ExecStart=/usr/bin/caddy run --environ --config /home/start-up/.endlexapi/caddy/boot.json --resume
+# A known, fixed place for autosave.json and Caddy's data.
+Environment=XDG_CONFIG_HOME=/home/start-up/.endlexapi/caddy/config
+Environment=XDG_DATA_HOME=/home/start-up/.endlexapi/caddy/data
+Restart=always
+RestartSec=2
+TimeoutStopSec=10s
+
+[Install]
+WantedBy=multi-user.target

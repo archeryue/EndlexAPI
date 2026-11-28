@@ -10,3 +10,9 @@ Personal services running on my workstation.
   why not Kubernetes, the Cloudflare → Caddy → Docker path, the `bluegreen` and `exclusive`
   release modes (and why Octopus is the latter), data and SQLite handling, and the bootstrap
   rules.
+
+## EndlexAPI
+
+The console itself: one Go binary, `endlexapi`. Build with `make build`, test with
+`make test`; configuration starts from `deploy/apps.example.yaml`, and `deploy/` has the
+systemd units for EndlexAPI and Caddy.

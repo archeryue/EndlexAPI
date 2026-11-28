@@ -575,9 +575,12 @@ things do not, and every added dependency raises the chance that it is the thing
 
 | Concern | Choice |
 | --- | --- |
-| Docker | official SDK `github.com/docker/docker/client`, over `/var/run/docker.sock` |
+| Docker | the Engine REST API with plain `net/http` over `/var/run/docker.sock`, API version pinned (`v1.44`, the oldest Docker 29 accepts). A dozen calls do not justify the official SDK's dependency tree; the binary depends on two modules |
+| Image builds | the `docker build` CLI with the `git archive` tar on stdin, so builds get BuildKit (the API's classic builder lacks it) |
 | Caddy | plain `net/http` against `localhost:2019` — it is a REST API |
-| SQLite snapshots | `modernc.org/sqlite` (pure Go, no cgo — keeps the binary static), backup API / `VACUUM INTO` |
+| SQLite snapshots | `modernc.org/sqlite` (pure Go, no cgo — keeps the binary static), `VACUUM INTO` |
+| Source | one bare mirror per app (`git clone --mirror`), exported with `git archive` — no working tree |
+| Access | Cloudflare Access JWTs verified with the standard library (RS256 against the team's published keys) |
 | Config | `gopkg.in/yaml.v3` |
 | **Web UI** | `html/template` + `embed`, compiled into the binary |
 | Process | systemd unit, `Restart=always` |

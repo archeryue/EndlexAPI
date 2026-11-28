@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .Busy}}<meta http-equiv="refresh" content="3">{{end}}
+<title>EndlexAPI</title>
+<style>
+:root {
+  --bg: #f6f7f9; --card: #fff; --ink: #1c2330; --muted: #677284; --line: #e2e6ec;
+  --ok: #1f8a4c; --bad: #c2382f; --warn: #b26b00; --accent: #2f5fd0; --code: #f1f3f6;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #12151b; --card: #1a1f27; --ink: #e5e9f0; --muted: #8d97a8; --line: #2a313c;
+          --ok: #4cc283; --bad: #ef6b60; --warn: #e3a33b; --accent: #7aa2ff; --code: #11151b; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+       font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; align-items: baseline; gap: 12px; padding: 18px 24px 4px; }
+header h1 { margin: 0; font-size: 18px; }
+header span { color: var(--muted); font-size: 12px; }
+main { padding: 12px 24px 40px; max-width: 1100px; }
+.flash { background: var(--card); border-left: 3px solid var(--bad); padding: 10px 14px; margin-bottom: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin-bottom: 16px; }
+.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.top h2 { margin: 0; font-size: 16px; }
+.tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; }
+.host { color: var(--muted); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 12px 0; }
+.inst { border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; }
+.inst .role { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.inst .img { font-family: ui-monospace, Menlo, monospace; font-size: 13px; margin: 2px 0; word-break: break-all; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: var(--muted); }
+.dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+.small { font-size: 12px; color: var(--muted); }
+.warn { color: var(--warn); }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 4px; }
+form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; }
+input[type=text], select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px;
+                           background: var(--bg); color: var(--ink); }
+button { font: inherit; padding: 5px 12px; border-radius: 5px; border: 1px solid var(--accent);
+         background: var(--accent); color: #fff; cursor: pointer; }
+button.secondary { background: transparent; color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--muted); }
+pre { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto;
+      font: 12px/1.45 ui-monospace, Menlo, monospace; max-height: 340px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+td, th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; }
+.state-running { color: var(--accent); } .state-done { color: var(--ok); }
+.state-failed, .state-broken { color: var(--bad); } .state-rolled_back { color: var(--warn); }
+a { color: var(--accent); }
+@media (max-width: 600px) { header, main { padding-left: 16px; padding-right: 16px; } }
+</style>
+</head>
+<body>
+<header><h1>EndlexAPI</h1><span>{{.Version}} · {{.Now.Format "15:04:05"}}</span></header>
+<main>
+{{with .Flash}}<div class="flash">{{.}}</div>{{end}}
+{{range .GaveUp}}<div class="flash">Watchdog gave up restarting <b>{{.}}</b>; it needs a look.</div>{{end}}
+
+{{range $a := .Apps}}{{$v := index $.Versions $a.Name}}
+<section class="card" id="{{$a.Name}}">
+  <div class="top">
+    <h2>{{$a.Name}}</h2><span class="tag">{{$a.Mode}}</span>
+    {{with $a.Host}}<span class="host">{{.}}</span>{{end}}
+    {{with $a.External}}<span class="small"><span class="dot {{if .Result.OK}}ok{{else}}bad{{end}}"></span>outside: {{.Result}}</span>{{end}}
+    {{if $a.Busy}}<span class="state-running">● operation running</span>{{end}}
+  </div>
+  {{with $a.Error}}<p class="warn">{{.}}</p>{{end}}
+  {{range $a.Warnings}}<p class="warn">⚠ {{.}}</p>{{end}}
+
+  <div class="grid">
+  {{range $in := (list3 $a.Live $a.Idle $a.Mirror)}}{{if $in}}
+    <div class="inst">
+      <div class="role">{{$in.Role}}{{with $in.Slot}} · {{.}}{{end}} · :{{$in.Port}}</div>
+      <div class="img">{{if $in.Image}}{{short $in.Image}}{{else}}—{{end}}</div>
+      <div class="small"><span class="dot {{if $in.Health.OK}}ok{{else if eq $in.State "missing"}}{{else}}bad{{end}}"></span>
+        {{if eq $in.State "missing"}}no container{{else}}{{$in.State}} {{ago $in.Since}} · {{$in.Health}}{{end}}</div>
+      {{with $in.Previous}}<div class="small">previous: {{short .}}</div>{{end}}
+      {{with $in.Snapshot}}<div class="small">data: snapshot {{.}}</div>{{end}}
+      {{with $in.Host}}{{if eq $in.Role "mirror"}}<div class="small">{{.}}</div>{{end}}{{end}}
+    </div>
+  {{end}}{{end}}
+  {{with $a.Candidate}}<div class="inst"><div class="role">candidate</div><div class="img">{{short .}}</div>
+    <div class="small">verified, not live</div></div>{{end}}
+  </div>
+
+  <div class="actions">
+    <form method="post" action="/apps/{{$a.Name}}/deploy">
+      <input type="text" name="git_ref" placeholder="git ref (default branch)" size="22">
+      <button {{if $a.Busy}}disabled{{end}}>Deploy</button>
+    </form>
+    <form method="post" action="/apps/{{$a.Name}}/switch">
+      <button {{if or $a.Busy (not (canSwitch $a))}}disabled{{end}}>Switch</button>
+    </form>
+    <form method="post" action="/apps/{{$a.Name}}/rollback">
+      <select name="to">
+        <option value="">previous version</option>
+        {{if $v}}{{range $v.Versions}}{{if not .Live}}<option value="{{.Ref}}">{{short .Ref}}{{if .Previous}} (previous){{end}}{{if .Mirror}} (mirror){{end}}</option>{{end}}{{end}}{{end}}
+      </select>
+      {{if and $v $v.Snapshots}}
+      <select name="restore_db">
+        <option value="">keep current data</option>
+        {{range $v.Snapshots}}<option value="{{.ID}}">restore data from {{.Taken.Local.Format "01-02 15:04:05"}} ({{bytes .Bytes}})</option>{{end}}
+      </select>
+      <label class="small"><input type="checkbox" name="confirm_restore"> I accept losing writes made after that snapshot</label>
+      {{end}}
+      <button class="secondary" {{if $a.Busy}}disabled{{end}}>Roll back</button>
+    </form>
+  </div>
+
+  {{with $a.LastRun}}
+  <details {{if eq .State "running"}}open{{end}}>
+    <summary>last run: {{.Op}} <span class="state-{{.State}}">{{.State}}</span> {{ago .Started}}{{with .Summary}} — {{.}}{{end}}</summary>
+    <pre>{{join .Log "\n"}}</pre>
+    <a class="small" href="/apps/{{$a.Name}}/logs?source=run&amp;tail=5000">full run log</a>
+  </details>
+  {{end}}
+  <details>
+    <summary>versions &amp; logs</summary>
+    {{if $v}}<table>
+      <tr><th>image</th><th>git</th><th>built</th><th></th></tr>
+      {{range $v.Versions}}<tr><td>{{short .Ref}}</td><td>{{.GitRef}} {{short .SHA}}</td><td>{{ago .Created}}</td>
+        <td class="small">{{if .Live}}live {{end}}{{if .Previous}}previous {{end}}{{if .Idle}}idle {{end}}{{if .Mirror}}mirror {{end}}{{if .Candidate}}candidate{{end}}</td></tr>{{end}}
+    </table>{{end}}
+    <p class="small">container logs:
+      <a href="/apps/{{$a.Name}}/logs?source=live">live</a>
+      {{if $a.Idle}}· <a href="/apps/{{$a.Name}}/logs?source=idle">idle</a>{{end}}
+      {{if $a.Mirror}}· <a href="/apps/{{$a.Name}}/logs?source=mirror">mirror</a>{{end}}
+    </p>
+  </details>
+</section>
+{{else}}
+<p>No apps configured.</p>
+{{end}}
+
+{{if .Events}}
+<section class="card">
+  <div class="top"><h2>Watchdog</h2></div>
+  <table>{{range .Events}}<tr><td class="small">{{.At.Format "01-02 15:04:05"}}</td><td>{{.App}}</td><td>{{.Message}}</td></tr>{{end}}</table>
+</section>
+{{end}}
+</main>
+</body>
+</html>
