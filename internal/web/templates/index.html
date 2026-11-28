@@ -3,147 +3,439 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{{if .Busy}}<meta http-equiv="refresh" content="3">{{end}}
-<title>EndlexAPI</title>
+<meta name="color-scheme" content="light dark">
+<title>{{if .Attention}}({{.Attention}}) {{end}}EndlexAPI</title>
+{{/* The tab icon carries the overall state: a red badge when something needs attention, a blue one while an operation runs. */}}
+{{if .Attention}}<link id="favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%235b78ff'/%3E%3Cstop offset='1' stop-color='%232b45c9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url%28%23g%29'/%3E%3Cpath d='M17.5 9H8.5v15h9M8.5 16.5H24M20.5 12.5l3.5 4-3.5 4' fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='26.5' cy='5.5' r='5.5' fill='%23ef4444' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">{{else if .Busy}}<link id="favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%235b78ff'/%3E%3Cstop offset='1' stop-color='%232b45c9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url%28%23g%29'/%3E%3Cpath d='M17.5 9H8.5v15h9M8.5 16.5H24M20.5 12.5l3.5 4-3.5 4' fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='26.5' cy='5.5' r='5.5' fill='%2338bdf8' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">{{else}}<link id="favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%235b78ff'/%3E%3Cstop offset='1' stop-color='%232b45c9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url%28%23g%29'/%3E%3Cpath d='M17.5 9H8.5v15h9M8.5 16.5H24M20.5 12.5l3.5 4-3.5 4' fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">{{end}}
 <style>
 :root {
-  --bg: #f6f7f9; --card: #fff; --ink: #1c2330; --muted: #677284; --line: #e2e6ec;
-  --ok: #1f8a4c; --bad: #c2382f; --warn: #b26b00; --accent: #2f5fd0; --code: #f1f3f6;
+  --bg: #f4f5f7; --surface: #fff; --surface-2: #f7f8fa; --sunken: #eef0f3;
+  --ink: #141820; --ink-2: #434c5b; --muted: #6a7383; --line: #e2e5ea; --line-2: #cfd4dc;
+  --accent: #3355d6; --accent-ink: #fff; --accent-soft: #e9eefc;
+  --ok: #17804a; --ok-soft: #e4f3ea; --bad: #c4352b; --bad-soft: #fbeceb;
+  --warn: #9a5c00; --warn-soft: #fbf0dc; --run: #3355d6; --run-soft: #e9eefc;
+  --term-bg: #10141b; --term-ink: #cfd6e2; --term-dim: #6f7a8c;
+  --shadow: 0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06);
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --r: 10px; --r-sm: 7px;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #12151b; --card: #1a1f27; --ink: #e5e9f0; --muted: #8d97a8; --line: #2a313c;
-          --ok: #4cc283; --bad: #ef6b60; --warn: #e3a33b; --accent: #7aa2ff; --code: #11151b; }
+  :root {
+    --bg: #0c0f14; --surface: #141920; --surface-2: #181e26; --sunken: #10141a;
+    --ink: #e7eaf0; --ink-2: #b4bccb; --muted: #7d8798; --line: #232a34; --line-2: #313a47;
+    --accent: #7d9bff; --accent-ink: #0c0f14; --accent-soft: rgba(125,155,255,.13);
+    --ok: #4cc386; --ok-soft: rgba(76,195,134,.12); --bad: #f2695e; --bad-soft: rgba(242,105,94,.12);
+    --warn: #e5a640; --warn-soft: rgba(229,166,64,.12); --run: #7d9bff; --run-soft: rgba(125,155,255,.13);
+    --term-bg: #0a0d12; --shadow: none;
+  }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink);
-       font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-header { display: flex; align-items: baseline; gap: 12px; padding: 18px 24px 4px; }
-header h1 { margin: 0; font-size: 18px; }
-header span { color: var(--muted); font-size: 12px; }
-main { padding: 12px 24px 40px; max-width: 1100px; }
-.flash { background: var(--card); border-left: 3px solid var(--bad); padding: 10px 14px; margin-bottom: 14px; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin-bottom: 16px; }
-.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
-.top h2 { margin: 0; font-size: 16px; }
-.tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; }
-.host { color: var(--muted); }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 12px 0; }
-.inst { border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; }
-.inst .role { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.inst .img { font-family: ui-monospace, Menlo, monospace; font-size: 13px; margin: 2px 0; word-break: break-all; }
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: var(--muted); }
-.dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
-.small { font-size: 12px; color: var(--muted); }
-.warn { color: var(--warn); }
-.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 4px; }
-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0; }
-input[type=text], select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px;
-                           background: var(--bg); color: var(--ink); }
-button { font: inherit; padding: 5px 12px; border-radius: 5px; border: 1px solid var(--accent);
-         background: var(--accent); color: #fff; cursor: pointer; }
-button.secondary { background: transparent; color: var(--accent); }
-button:disabled { opacity: .45; cursor: default; }
-details { margin-top: 10px; }
-summary { cursor: pointer; color: var(--muted); }
-pre { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto;
-      font: 12px/1.45 ui-monospace, Menlo, monospace; max-height: 340px; }
-table { border-collapse: collapse; width: 100%; font-size: 13px; }
-td, th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); }
-th { color: var(--muted); font-weight: 500; }
-.state-running { color: var(--accent); } .state-done { color: var(--ok); }
-.state-failed, .state-broken { color: var(--bad); } .state-rolled_back { color: var(--warn); }
-a { color: var(--accent); }
-@media (max-width: 600px) { header, main { padding-left: 16px; padding-right: 16px; } }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .mono { font-family: var(--mono); font-size: .92em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- top bar */
+.bar { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 86%, transparent);
+       backdrop-filter: saturate(1.4) blur(10px); -webkit-backdrop-filter: saturate(1.4) blur(10px);
+       border-bottom: 1px solid var(--line); }
+.bar-in { max-width: 1120px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 15px; letter-spacing: -.01em; color: var(--ink); }
+.brand svg { width: 22px; height: 22px; flex: none; }
+.brand .bver { font: 500 11.5px var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; }
+.overall { display: inline-flex; align-items: center; gap: 8px; font-weight: 550; font-size: 13px;
+           padding: 4px 11px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); }
+.overall.bad { background: var(--bad-soft); color: var(--bad); }
+.overall.busy { background: var(--run-soft); color: var(--run); }
+.spacer { flex: 1; }
+.clock { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
+.clock .live { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.clock.stale .live { background: var(--warn); }
+.clock.stale::after { content: attr(data-stale); color: var(--warn); }
+
+/* ---------- layout */
+.wrap { max-width: 1120px; margin: 0 auto; padding: 20px 24px 56px; }
+.index { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 18px; }
+.index a { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 99px;
+           background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); font-size: 13px; font-weight: 500; }
+.index a:hover { border-color: var(--line-2); text-decoration: none; color: var(--ink); }
+
+/* ---------- status dots and chips */
+.dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); }
+.dot.ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.dot.bad { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+.dot.warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.dot.busy { background: var(--run); box-shadow: 0 0 0 3px var(--run-soft); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px transparent; opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .dot.busy { animation: none; } }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 550; line-height: 1;
+        padding: 4px 8px; border-radius: 99px; background: var(--sunken); color: var(--ink-2); white-space: nowrap; }
+.chip.ok { background: var(--ok-soft); color: var(--ok); }
+.chip.bad { background: var(--bad-soft); color: var(--bad); }
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+.chip.run { background: var(--run-soft); color: var(--run); }
+
+/* ---------- callouts */
+.callout { display: flex; gap: 10px; align-items: flex-start; padding: 11px 14px; border-radius: var(--r-sm);
+           margin: 0 0 14px; border: 1px solid; font-size: 13.5px; }
+.callout.bad { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 30%, transparent); color: var(--ink); }
+.callout.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, transparent); color: var(--ink); }
+.callout .ic { flex: none; font-weight: 700; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+               font-size: 12px; color: #fff; margin-top: 1px; }
+.callout.bad .ic { background: var(--bad); } .callout.warn .ic { background: var(--warn); }
+
+/* ---------- app card */
+.app { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow);
+       margin: 0 0 18px; scroll-margin-top: 72px; overflow: hidden; }
+.app-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 16px 20px 0; }
+.app-head h2 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; display: flex; align-items: center; gap: 10px; }
+.host { font-size: 13px; color: var(--muted); }
+.host:hover { color: var(--accent); }
+.app-body { padding: 14px 20px 18px; }
+.app-body > .callout { margin-bottom: 12px; }
+
+/* release flow: candidate → live → mirror */
+.flow { display: grid; grid-template-columns: 1fr 28px 1fr 28px 1fr; align-items: stretch; margin-bottom: 16px; }
+.flow.two { grid-template-columns: 1fr 28px 1fr; }
+.arrow { display: grid; place-items: center; color: var(--line-2); }
+.arrow svg { width: 18px; height: 18px; }
+.tile { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 11px 13px 12px; background: var(--surface-2);
+        display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tile.live { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--surface);
+             box-shadow: inset 0 2px 0 var(--accent); }
+.tile.empty { background: transparent; border-style: dashed; color: var(--muted); justify-content: center; }
+.tile.ready { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); box-shadow: inset 0 2px 0 var(--ok); }
+.role { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 650; letter-spacing: .06em;
+        text-transform: uppercase; color: var(--muted); }
+.role .port { margin-left: auto; font: 500 11px var(--mono); letter-spacing: 0; text-transform: none; }
+.sha { font: 600 19px/1.25 var(--mono); letter-spacing: -.02em; color: var(--ink); margin: 3px 0 1px; overflow-wrap: anywhere; }
+.tile.empty .sha { color: var(--muted); font-weight: 500; }
+.meta { font-size: 12px; color: var(--muted); }
+.meta code { color: var(--ink-2); }
+.state { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--ink-2); margin-top: 4px; }
+.err { font: 12px/1.4 var(--mono); color: var(--bad); overflow-wrap: anywhere; }
+
+/* actions */
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+form { margin: 0; }
+.deploy { display: flex; flex: 1 1 280px; max-width: 420px; }
+.deploy input { flex: 1; min-width: 0; border-radius: var(--r-sm) 0 0 var(--r-sm); border-right: 0; }
+.deploy .btn { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+input[type=text], select { font: 13px var(--mono); height: 34px; padding: 0 10px; border: 1px solid var(--line-2);
+  border-radius: var(--r-sm); background: var(--surface); color: var(--ink); }
+select { font-family: var(--sans); }
+input[type=text]::placeholder { color: var(--muted); font-family: var(--sans); }
+input[type=text]:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.btn { font: 550 13px var(--sans); height: 34px; padding: 0 14px; border-radius: var(--r-sm); cursor: pointer;
+       border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); display: inline-flex;
+       align-items: center; gap: 7px; white-space: nowrap; }
+.btn:hover:not(:disabled) { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); border-color: var(--accent); }
+.btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn code { font-weight: 600; }
+.hint { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); }
+.hint b { color: var(--ink-2); font-weight: 600; }
+
+/* rollback panel */
+details > summary { list-style: none; cursor: pointer; }
+details > summary::-webkit-details-marker { display: none; }
+.rollback > summary.btn::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg) translateY(-2px); margin-left: 2px; opacity: .6; }
+.rollback[open] { flex-basis: 100%; }
+.rollback[open] > summary.btn::after { transform: rotate(-135deg) translateY(-1px); }
+.rb-panel { margin-top: 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); padding: 14px; }
+.rb-panel h3 { margin: 0 0 8px; font-size: 12px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.vers { display: grid; gap: 4px; margin-bottom: 14px; }
+.ver { display: grid; grid-template-columns: auto auto 1fr auto; gap: 12px; align-items: center; padding: 8px 10px;
+       border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); cursor: pointer; }
+.ver:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ver input { margin: 0; accent-color: var(--accent); }
+.ver .mono { font-weight: 600; }
+.ver .tags { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: wrap; }
+.data { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+.data select { max-width: 100%; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--ink-2); }
+.check input { margin-top: 3px; accent-color: var(--bad); }
+.rb-foot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.empty-note { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+
+/* last run */
+.run { border-top: 1px solid var(--line); }
+.run > summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 11px 20px; font-size: 13px; }
+.run > summary:hover { background: var(--surface-2); }
+.run > summary .op { font-weight: 600; }
+.run > summary .sum { color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 200px; }
+.run > summary .caret { margin-left: auto; color: var(--muted); font-size: 12px; }
+.run[open] > summary .caret::before { content: "Hide log"; } .run:not([open]) > summary .caret::before { content: "Show log"; }
+.term { margin: 0 20px 14px; border-radius: var(--r-sm); background: var(--term-bg); overflow: hidden; }
+.term pre { margin: 0; padding: 12px 14px; max-height: 320px; overflow: auto; color: var(--term-ink);
+            font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.term-foot { display: flex; justify-content: space-between; padding: 7px 14px; border-top: 1px solid rgba(255,255,255,.06);
+             font-size: 12px; color: var(--term-dim); }
+.term-foot a { color: var(--term-ink); }
+
+.foot { display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line);
+        background: var(--surface-2); font-size: 12.5px; color: var(--muted); }
+.foot a { font-weight: 500; }
+
+/* watchdog */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 16px 20px; }
+.panel-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.panel h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.events { list-style: none; margin: 0; padding: 0; }
+.events li { display: grid; grid-template-columns: 128px 150px 1fr; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.events li:first-child { border-top: 0; }
+.events time { font: 12px/1.6 var(--mono); color: var(--muted); }
+.events .who { font-weight: 550; overflow: hidden; text-overflow: ellipsis; }
+.quiet { color: var(--muted); font-size: 13px; margin: 0; }
+.pagefoot { margin-top: 26px; text-align: center; font-size: 12px; color: var(--muted); }
+
+@media (max-width: 760px) {
+  .bar-in, .wrap { padding-left: 16px; padding-right: 16px; }
+  .clock { width: 100%; order: 9; }
+  .flow, .flow.two { grid-template-columns: 1fr; }
+  .arrow { height: 22px; } .arrow svg { transform: rotate(90deg); }
+  .app-head, .app-body { padding-left: 16px; padding-right: 16px; }
+  .run > summary { padding-left: 16px; padding-right: 16px; }
+  .term { margin-left: 16px; margin-right: 16px; }
+  .foot { padding-left: 16px; padding-right: 16px; }
+  .deploy { max-width: none; flex-basis: 100%; }
+  .ver { grid-template-columns: auto 1fr; } .ver .tags { grid-column: 2; justify-content: flex-start; }
+  .events li { grid-template-columns: 1fr; gap: 0; }
+}
 </style>
 </head>
-<body>
-<header><h1>EndlexAPI</h1><span>{{.Version}} · {{.Now.Format "15:04:05"}}</span></header>
-<main>
-{{with .Flash}}<div class="flash">{{.}}</div>{{end}}
-{{range .GaveUp}}<div class="flash">Watchdog gave up restarting <b>{{.}}</b>; it needs a look.</div>{{end}}
-
-{{range $a := .Apps}}{{$v := index $.Versions $a.Name}}
-<section class="card" id="{{$a.Name}}">
-  <div class="top">
-    <h2>{{$a.Name}}</h2><span class="tag">{{$a.Mode}}</span>
-    {{with $a.Host}}<span class="host">{{.}}</span>{{end}}
-    {{with $a.External}}<span class="small"><span class="dot {{if .Result.OK}}ok{{else}}bad{{end}}"></span>outside: {{.Result}}</span>{{end}}
-    {{if $a.Busy}}<span class="state-running">● operation running</span>{{end}}
+<body data-busy="{{if .Busy}}1{{else}}0{{end}}">
+<header class="bar"><div class="bar-in">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="brand-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b78ff"/><stop offset="1" stop-color="#2b45c9"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#brand-g)"/><path d="M17.5 9H8.5v15h9M8.5 16.5H24M20.5 12.5l3.5 4-3.5 4" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    EndlexAPI <span class="bver">{{.Version}}</span>
   </div>
-  {{with $a.Error}}<p class="warn">{{.}}</p>{{end}}
-  {{range $a.Warnings}}<p class="warn">⚠ {{.}}</p>{{end}}
+  <div id="overall" class="overall {{if .Attention}}bad{{else if .Busy}}busy{{end}}">
+    <span class="dot {{if .Attention}}bad{{else if .Busy}}busy{{else}}ok{{end}}"></span>
+    {{if .Attention}}{{.Attention}} need{{if eq .Attention 1}}s{{end}} attention{{else if .Busy}}Operation running{{else if .Total}}All {{.Total}} instances healthy{{else}}Nothing running{{end}}
+  </div>
+  <span class="spacer"></span>
+  <div class="clock" id="clock" data-stale=" · can't reach the console, retrying">
+    <span class="live"></span><span>Updated <time id="stamp">{{.Now.Format "15:04:05"}}</time></span>
+  </div>
+</div></header>
 
-  <div class="grid">
-  {{range $in := (list3 $a.Live $a.Idle $a.Mirror)}}{{if $in}}
-    <div class="inst">
-      <div class="role">{{$in.Role}}{{with $in.Slot}} · {{.}}{{end}} · :{{$in.Port}}</div>
-      <div class="img">{{if $in.Image}}{{short $in.Image}}{{else}}—{{end}}</div>
-      <div class="small"><span class="dot {{if $in.Health.OK}}ok{{else if eq $in.State "missing"}}{{else}}bad{{end}}"></span>
-        {{if eq $in.State "missing"}}no container{{else}}{{$in.State}} {{ago $in.Since}} · {{$in.Health}}{{end}}</div>
-      {{with $in.Previous}}<div class="small">previous: {{short .}}</div>{{end}}
-      {{with $in.Snapshot}}<div class="small">data: snapshot {{.}}</div>{{end}}
-      {{with $in.Host}}{{if eq $in.Role "mirror"}}<div class="small">{{.}}</div>{{end}}{{end}}
+<div class="wrap">
+{{with .Flash}}<div class="callout bad" role="alert"><span class="ic">!</span><div><b>Not started.</b> {{.}}</div></div>{{end}}
+
+<div id="main">
+{{range .GaveUp}}<div class="callout bad" role="alert"><span class="ic">!</span><div>The watchdog gave up restarting <b>{{.}}</b>. It needs a look: see its logs below.</div></div>{{end}}
+
+{{if gt (len .Apps) 1}}<nav class="index" aria-label="Apps">
+{{range .Apps}}<a href="#{{.Name}}"><span class="dot {{appState .}}"></span>{{.Name}}{{if .Live}}{{with .Live.Image}} <code style="color:var(--muted)">{{sha .}}</code>{{end}}{{end}}</a>{{end}}
+</nav>{{end}}
+
+{{range $a := .Apps}}{{$v := index $.Versions $a.Name}}{{$st := appState $a}}
+<section class="app" id="{{$a.Name}}">
+  <header class="app-head">
+    <h2><span class="dot {{$st}}"></span>{{$a.Name}}</h2>
+    <span class="chip" title="{{if eq $a.Mode "exclusive"}}one process at a time: stop old, start new{{else}}two slots; traffic moves between them{{end}}">{{$a.Mode}}</span>
+    {{with $a.Host}}<a class="host" href="https://{{.}}/" target="_blank" rel="noopener">{{.}} ↗</a>{{end}}
+    <span class="spacer"></span>
+    {{with $a.External}}<span class="chip {{if .Result.OK}}ok{{else}}bad{{end}}" title="probe of https://{{.Host}} from outside: {{.Result}}">{{if .Result.OK}}public ✓{{else}}public unreachable{{end}}</span>{{end}}
+    {{if $a.Busy}}<span class="chip run"><span class="dot busy"></span>{{with $a.LastRun}}{{.Op}} running · {{dur .}}{{else}}operation running{{end}}</span>{{end}}
+  </header>
+
+  <div class="app-body">
+  {{with $a.Error}}<div class="callout bad"><span class="ic">!</span><div>{{.}}</div></div>{{end}}
+  {{range $a.Warnings}}<div class="callout warn"><span class="ic">!</span><div>{{.}}</div></div>{{end}}
+
+  {{if eq $a.Mode "exclusive"}}
+  <div class="flow">
+    {{with $a.Candidate}}
+    <div class="tile ready">
+      <div class="role">Candidate</div>
+      <div class="sha">{{sha .}}</div>
+      <div class="meta">built {{built .}}</div>
+      <div class="state"><span class="dot ok"></span>verified, not live</div>
     </div>
-  {{end}}{{end}}
-  {{with $a.Candidate}}<div class="inst"><div class="role">candidate</div><div class="img">{{short .}}</div>
-    <div class="small">verified, not live</div></div>{{end}}
+    {{else}}
+    <div class="tile empty">
+      <div class="role">Candidate</div>
+      <div class="sha">none</div>
+      <div class="meta">Deploy builds one and checks it on a copy of the data.</div>
+    </div>
+    {{end}}
+    <div class="arrow" title="switch"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M11 5l5 5-5 5"/></svg></div>
+    {{template "inst" $a.Live}}
+    <div class="arrow" title="the outgoing version becomes the mirror"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M11 5l5 5-5 5"/></svg></div>
+    {{if $a.Mirror}}{{template "inst" $a.Mirror}}{{else}}
+    <div class="tile empty"><div class="role">Mirror</div><div class="sha">off</div><div class="meta">No read-only mirror is configured.</div></div>
+    {{end}}
   </div>
+  {{else}}
+  <div class="flow two">
+    {{if $a.Idle}}{{template "inst" $a.Idle}}{{else}}<div class="tile empty"><div class="role">Idle</div><div class="sha">none</div></div>{{end}}
+    <div class="arrow" title="switch moves traffic to the idle slot"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h12M12 3l4 4-4 4M16 13H4M8 9l-4 4 4 4"/></svg></div>
+    {{if $a.Live}}{{template "inst" $a.Live}}{{else}}<div class="tile empty"><div class="role">Live</div><div class="sha">none</div><div class="meta">Nothing is routed yet.</div></div>{{end}}
+  </div>
+  {{end}}
 
   <div class="actions">
-    <form method="post" action="/apps/{{$a.Name}}/deploy">
-      <input type="text" name="git_ref" placeholder="git ref (default branch)" size="22">
-      <button {{if $a.Busy}}disabled{{end}}>Deploy</button>
+    <form class="deploy" method="post" action="/apps/{{$a.Name}}/deploy">
+      <label class="sr" for="ref-{{$a.Name}}">Git ref to deploy</label>
+      <input type="text" id="ref-{{$a.Name}}" name="git_ref" placeholder="Git ref (default branch)" autocomplete="off" spellcheck="false">
+      <button class="btn{{if not (canSwitch $a)}} primary{{end}}" {{if $a.Busy}}disabled{{end}}>Deploy</button>
     </form>
-    <form method="post" action="/apps/{{$a.Name}}/switch">
-      <button {{if or $a.Busy (not (canSwitch $a))}}disabled{{end}}>Switch</button>
+    <form method="post" action="/apps/{{$a.Name}}/switch"
+      data-confirm="{{if eq $a.Mode "exclusive"}}Switch {{$a.Name}} to {{sha $a.Candidate}}? The live app stops for a few seconds while the new version starts.{{else}}Move {{$a.Name}} traffic to the idle slot?{{end}}">
+      <button class="btn{{if canSwitch $a}} primary{{end}}" {{if or $a.Busy (not (canSwitch $a))}}disabled{{end}}>
+        {{if and (eq $a.Mode "exclusive") $a.Candidate}}Switch to <code>{{sha $a.Candidate}}</code>{{else}}Switch{{end}}
+      </button>
     </form>
-    <form method="post" action="/apps/{{$a.Name}}/rollback">
-      <select name="to">
-        <option value="">previous version</option>
-        {{if $v}}{{range $v.Versions}}{{if not .Live}}<option value="{{.Ref}}">{{short .Ref}}{{if .Previous}} (previous){{end}}{{if .Mirror}} (mirror){{end}}</option>{{end}}{{end}}{{end}}
-      </select>
-      {{if and $v $v.Snapshots}}
-      <select name="restore_db">
-        <option value="">keep current data</option>
-        {{range $v.Snapshots}}<option value="{{.ID}}">restore data from {{.Taken.Local.Format "01-02 15:04:05"}} ({{bytes .Bytes}})</option>{{end}}
-      </select>
-      <label class="small"><input type="checkbox" name="confirm_restore"> I accept losing writes made after that snapshot</label>
-      {{end}}
-      <button class="secondary" {{if $a.Busy}}disabled{{end}}>Roll back</button>
-    </form>
+    <details class="rollback" id="rb-{{$a.Name}}">
+      <summary class="btn">Roll back</summary>
+      <form class="rb-panel" method="post" action="/apps/{{$a.Name}}/rollback" data-confirm="Roll {{$a.Name}} back to the selected version?">
+        <h3>Version</h3>
+        {{$any := false}}
+        {{if $v}}<div class="vers">{{range $v.Versions}}{{if not .Live}}{{$any = true}}
+          <label class="ver">
+            <input type="radio" name="to" value="{{.Ref}}" {{if .Previous}}checked{{end}}>
+            <span class="mono">{{sha .Ref}}</span>
+            <span class="meta">{{with .GitRef}}{{.}} · {{end}}built {{ago .Created}}</span>
+            <span class="tags">{{if .Previous}}<span class="chip run">previous</span>{{end}}{{if .Mirror}}<span class="chip">mirror</span>{{end}}{{if .Idle}}<span class="chip">idle</span>{{end}}{{if .Candidate}}<span class="chip ok">candidate</span>{{end}}</span>
+          </label>{{end}}{{end}}
+        </div>{{end}}
+        {{if not $any}}<p class="empty-note">No other version is on this machine. Leaving this empty rolls back to the previous version, if there is one.</p>{{end}}
+        {{if and $v $v.Snapshots}}
+        <h3>Data</h3>
+        <div class="data">
+          <label class="sr" for="db-{{$a.Name}}">Data to start with</label>
+          <select id="db-{{$a.Name}}" name="restore_db">
+            <option value="">Keep the current data (usual)</option>
+            {{range $v.Snapshots}}<option value="{{.ID}}">Restore snapshot from {{.Taken.Local.Format "Jan 2 15:04:05"}} · {{bytes .Bytes}}</option>{{end}}
+          </select>
+          <label class="check"><input type="checkbox" name="confirm_restore">
+            <span>If I restore a snapshot, I accept losing every write made after it.</span></label>
+        </div>
+        {{end}}
+        <div class="rb-foot">
+          <button class="btn danger" {{if $a.Busy}}disabled{{end}}>Roll back {{$a.Name}}</button>
+          <span class="meta">Starts the chosen image again. Data is only rewound if you pick a snapshot.</span>
+        </div>
+      </form>
+    </details>
+  </div>
+  <p class="hint">{{if $a.Busy}}An operation is running. This page refreshes every few seconds.
+    {{else if and (eq $a.Mode "exclusive") $a.Candidate}}<b>{{sha $a.Candidate}}</b> passed its checks. Switch puts it live; the version it replaces becomes the mirror.
+    {{else if eq $a.Mode "exclusive"}}Deploy builds, runs the tests and checks the new version on a copy of the data. Nothing goes live until you switch.
+    {{else if canSwitch $a}}The idle slot is healthy. Switch moves traffic to it at once; switch again to move it back.
+    {{else}}Deploy starts the new version in the idle slot. Traffic stays where it is until you switch.{{end}}</p>
   </div>
 
   {{with $a.LastRun}}
-  <details {{if eq .State "running"}}open{{end}}>
-    <summary>last run: {{.Op}} <span class="state-{{.State}}">{{.State}}</span> {{ago .Started}}{{with .Summary}} — {{.}}{{end}}</summary>
-    <pre>{{join .Log "\n"}}</pre>
-    <a class="small" href="/apps/{{$a.Name}}/logs?source=run&amp;tail=5000">full run log</a>
+  <details class="run" id="run-{{$a.Name}}" {{if ne .State "done"}}open{{end}}>
+    <summary>
+      <span class="chip {{if eq .State "running"}}run{{else if eq .State "done"}}ok{{else if eq .State "rolled_back"}}warn{{else}}bad{{end}}">{{if eq .State "running"}}<span class="dot busy"></span>{{end}}{{if eq .State "rolled_back"}}rolled back{{else}}{{.State}}{{end}}</span>
+      <span class="op">Last run: {{.Op}}</span>
+      <span class="meta">{{ago .Started}} · {{dur .}}</span>
+      {{with .Summary}}<span class="sum" title="{{.}}">{{.}}</span>{{end}}
+      <span class="caret"></span>
+    </summary>
+    <div class="term">
+      <pre data-tail>{{join .Log "\n"}}</pre>
+      <div class="term-foot"><span>{{.ID}}</span><a href="/apps/{{$a.Name}}/logs?source=run&amp;tail=5000" target="_blank">Full log ↗</a></div>
+    </div>
   </details>
   {{end}}
-  <details>
-    <summary>versions &amp; logs</summary>
-    {{if $v}}<table>
-      <tr><th>image</th><th>git</th><th>built</th><th></th></tr>
-      {{range $v.Versions}}<tr><td>{{short .Ref}}</td><td>{{.GitRef}} {{short .SHA}}</td><td>{{ago .Created}}</td>
-        <td class="small">{{if .Live}}live {{end}}{{if .Previous}}previous {{end}}{{if .Idle}}idle {{end}}{{if .Mirror}}mirror {{end}}{{if .Candidate}}candidate{{end}}</td></tr>{{end}}
-    </table>{{end}}
-    <p class="small">container logs:
-      <a href="/apps/{{$a.Name}}/logs?source=live">live</a>
-      {{if $a.Idle}}· <a href="/apps/{{$a.Name}}/logs?source=idle">idle</a>{{end}}
-      {{if $a.Mirror}}· <a href="/apps/{{$a.Name}}/logs?source=mirror">mirror</a>{{end}}
-    </p>
-  </details>
+
+  <div class="foot">
+    <span>Container logs</span>
+    {{if $a.Live}}<a href="/apps/{{$a.Name}}/logs?source=live" target="_blank">live</a>{{end}}
+    {{if $a.Idle}}<a href="/apps/{{$a.Name}}/logs?source=idle" target="_blank">idle</a>{{end}}
+    {{if $a.Mirror}}<a href="/apps/{{$a.Name}}/logs?source=mirror" target="_blank">mirror</a>{{end}}
+    <span class="spacer"></span>
+    <a href="/apps/{{$a.Name}}/versions" target="_blank">versions.json</a>
+  </div>
 </section>
 {{else}}
-<p>No apps configured.</p>
+<div class="panel"><p class="quiet">No apps are configured. Add one to <code>apps.yaml</code> and restart EndlexAPI.</p></div>
 {{end}}
 
-{{if .Events}}
-<section class="card">
-  <div class="top"><h2>Watchdog</h2></div>
-  <table>{{range .Events}}<tr><td class="small">{{.At.Format "01-02 15:04:05"}}</td><td>{{.App}}</td><td>{{.Message}}</td></tr>{{end}}</table>
+{{if .Watchdog}}
+<section class="panel" id="watchdog">
+  <div class="panel-head"><h2>Watchdog</h2><span class="meta">restarts containers that stop answering their health check</span></div>
+  {{if .Events}}<ol class="events">
+    {{range .Events}}<li><time datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.Local.Format "Jan 2 15:04:05"}}</time><span class="who">{{.App}}</span><span>{{.Message}}</span></li>{{end}}
+  </ol>{{else}}<p class="quiet">Quiet: no failed probes or restarts since EndlexAPI started.</p>{{end}}
 </section>
 {{end}}
-</main>
+</div>
+
+<p class="pagefoot">EndlexAPI {{.Version}} · loopback only, behind Cloudflare Access · <a href="/apps" target="_blank">apps.json</a></p>
+</div>
+
+<script>
+(() => {
+  // Ask before switch / rollback.
+  document.addEventListener("submit", e => {
+    const msg = e.target.dataset.confirm;
+    if (msg && !confirm(msg)) e.preventDefault();
+  });
+
+  const tail = () => document.querySelectorAll("pre[data-tail]").forEach(p => p.scrollTop = p.scrollHeight);
+  tail();
+
+  // Keep the page current without a reload: every 3 s while something runs, else 20 s.
+  // Skipped while you are typing or have a rollback panel open, so nothing you entered is lost.
+  const clock = document.getElementById("clock");
+  const editing = () => {
+    const a = document.activeElement;
+    if (a && a.form) return true;
+    if ([...document.querySelectorAll("input[type=text]")].some(i => i.value)) return true;
+    return !!document.querySelector("details.rollback[open]");
+  };
+  const refresh = async () => {
+    if (!document.hidden && !editing()) {
+      try {
+        const r = await fetch("/", { cache: "no-store", credentials: "same-origin", redirect: "error" });
+        if (!r.ok) throw new Error(r.status);
+        const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+        const open = {};
+        document.querySelectorAll("#main details[id]").forEach(d => open[d.id] = d.open);
+        document.getElementById("main").replaceWith(doc.getElementById("main"));
+        document.querySelectorAll("#main details[id]").forEach(d => { if (d.id in open) d.open = open[d.id]; });
+        for (const id of ["overall", "stamp", "favicon"]) document.getElementById(id).replaceWith(doc.getElementById(id));
+        document.title = doc.title;
+        document.body.dataset.busy = doc.body.dataset.busy;
+        clock.classList.remove("stale");
+        tail();
+      } catch (_) {
+        clock.classList.add("stale");
+      }
+    }
+    setTimeout(refresh, document.body.dataset.busy === "1" ? 3000 : 20000);
+  };
+  setTimeout(refresh, document.body.dataset.busy === "1" ? 3000 : 20000);
+})();
+</script>
 </body>
 </html>
+
+{{define "inst"}}
+<div class="tile {{.Role}}">
+  <div class="role">{{.Role}}{{with .Slot}} · {{.}}{{end}}<span class="port">:{{.Port}}</span></div>
+  {{if .Image}}<div class="sha">{{sha .Image}}</div>
+  <div class="meta">{{with built .Image}}built {{.}}{{else}}{{short .Image}}{{end}}{{if .Health.Passive}} · read-only{{end}}</div>
+  {{else}}<div class="sha" style="color:var(--muted)">—</div>{{end}}
+  <div class="state"><span class="dot {{instState .}}"></span>
+    {{if eq .State "missing"}}no container{{else if eq .State "running"}}{{if .Health.OK}}healthy{{else}}unhealthy{{end}} · up {{since .Since}}{{else}}{{.State}}{{end}}
+  </div>
+  {{if and (ne .State "missing") (not .Health.OK)}}{{with .Health.Error}}<div class="err">{{.}}</div>{{end}}{{end}}
+  {{with .Previous}}<div class="meta">rolls back to <code>{{sha .}}</code></div>{{end}}
+  {{with .Snapshot}}<div class="meta">data as of {{snaptime .}}</div>{{end}}
+  {{if eq .Role "mirror"}}{{with .Host}}<a class="meta" href="https://{{.}}/" target="_blank" rel="noopener">{{.}} ↗</a>{{end}}{{end}}
+</div>
+{{end}}

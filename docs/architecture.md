@@ -54,21 +54,22 @@ It deliberately avoids two things:
 │    │            │            │  admin API   Docker API  :8190    :8180          │
 │    │            │            │   (:2019)   (socket)       │        │           │
 │    ▼            ▼            ▼                            ▼        ▼           │
-│ [octopus]  [octopus-     endlex.service             [octopus-   [octopus-      │
-│ container   mirror]      (systemd, venv)             staging]    staging-      │
-│ live,       passive,                                             mirror]       │
-│ read-write  previous release                                                   │
-│    │            │                                        │          │          │
-│    ▼            ▼                                        ▼          ▼          │
-│ ~/.octopus-dev  ~/.endlexapi/mirror/octopus/data   ~/.endlexapi/staging/…      │
-│ (bind mount)    (its own copy)                     ~/.endlexapi/mirror/…       │
+│ [octopus]  [octopus-     [endlexwdb]                [octopus-   [octopus-      │
+│ container   mirror]      container                   staging]    staging-      │
+│ live,       passive,     metrics +                               mirror]       │
+│ read-write  previous     checkpoints                                           │
+│    │            │            │                           │          │          │
+│    ▼            ▼            ▼                           ▼          ▼          │
+│ ~/.octopus-dev  ~/.endlexapi/ ~/endlex-data       ~/.endlexapi/staging/…       │
+│ (bind mount)    mirror/…      (bind mount)        ~/.endlexapi/mirror/…        │
 └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 **Routing today.** cloudflared sends `octo`, `bak`, `train` and `api` **straight to their
 ports**. Only the staging hosts go through Caddy. The design puts every app host behind
 Caddy, which gives blue/green switches without touching cloudflared. Octopus is
-`exclusive` (one process on a fixed port), so it gains nothing from Caddy yet. Moving
+`exclusive` (one process on a fixed port), and so is EndlexWDB, so neither gains anything
+from Caddy yet. Moving
 the remaining hosts behind Caddy is open work (§10).
 
 ---
@@ -82,7 +83,6 @@ the remaining hosts behind Caddy is open work (§10).
 | app containers | Docker | Docker, restart policy `unless-stopped` | the apps themselves |
 | `caddy.service` | systemd unit, host user | systemd | local HTTP router for hosts that need switching |
 | `endlexapi.service` | systemd unit, host user, `docker` group | systemd | console, release engine, watchdog |
-| `endlex.service` | systemd unit | systemd | train.endlex.ai, not yet in Docker |
 
 These form layers, and each layer heals the one below it:
 - systemd restarts the host daemons;
@@ -307,6 +307,8 @@ Measured during the rehearsals:
 - **`exclusive` means a short outage per release:** about 3 s in practice, plus however
   long the drain waits for work in flight.
 - **Rollback restores code, not data.** It relies on backward-compatible migrations.
-- **Remaining apps.** Endlex (`train`) and other sites still run as systemd units and
-  should move into Docker, choosing `bluegreen` or `exclusive` per app.
+- **Every public app is in Docker** since 2026-11-28: Octopus, and EndlexWDB
+  (`train.endlex.ai`, app `endlexwdb`, `exclusive` without drain, preflight or mirror;
+  its trainers retry and its uploads resume). A new site picks `bluegreen` or `exclusive`.
+  `subtitle-pg` (Postgres) stays outside EndlexAPI by design.
 - **Six operations.** The API is deliberately small, and additions need a reason.

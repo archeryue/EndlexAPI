@@ -12,6 +12,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
@@ -43,17 +44,18 @@ type Server struct {
 
 func New(eng *release.Engine, wd *watchdog.Watchdog, verifier *access.Verifier, version string) *Server {
 	t := template.Must(template.New("").Funcs(template.FuncMap{
-		"ago":   ago,
-		"short": shortRef,
-		"bytes": humanBytes,
-		"join":  strings.Join,
-		"list3": func(a, b, c *release.Instance) []*release.Instance { return []*release.Instance{a, b, c} },
-		"canSwitch": func(a appView) bool {
-			if a.Mode == "bluegreen" {
-				return a.Live != nil && a.Idle != nil && a.Idle.State == "running" && a.Idle.Health.OK
-			}
-			return a.Candidate != ""
-		},
+		"ago":       ago,
+		"since":     since,
+		"short":     shortRef,
+		"sha":       shaOf,
+		"built":     builtOf,
+		"snaptime":  snapTime,
+		"dur":       runDuration,
+		"bytes":     humanBytes,
+		"join":      strings.Join,
+		"canSwitch": canSwitch,
+		"appState":  appState,
+		"instState": instState,
 	}).ParseFS(templates, "templates/*.html"))
 	return &Server{eng: eng, wd: wd, verifier: verifier, version: version, tmpl: t}
 }
@@ -249,12 +251,39 @@ func writeErr(w http.ResponseWriter, err error) {
 type pageData struct {
 	Apps     []appView
 	Versions map[string]*release.Versions
+	Watchdog bool // a watchdog is running; Events and GaveUp come from it
 	Events   []watchdog.Event
 	GaveUp   []string
 	Flash    string
-	Busy     bool
 	Version  string
 	Now      time.Time
+
+	// Filled by summarize.
+	Busy      bool
+	Total     int // instances that exist (live, idle, mirror)
+	Attention int // of those, not running or not healthy
+}
+
+// summarize fills the page-wide counts shown in the header.
+func (d *pageData) summarize() {
+	d.Busy, d.Total, d.Attention = false, 0, 0
+	for _, a := range d.Apps {
+		if a.Busy {
+			d.Busy = true
+		}
+		if a.Error != "" {
+			d.Attention++
+		}
+		for _, in := range []*release.Instance{a.Live, a.Idle, a.Mirror} {
+			if in == nil || in.State == "missing" {
+				continue
+			}
+			d.Total++
+			if instState(in) != "ok" {
+				d.Attention++
+			}
+		}
+	}
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, flash string, code int) {
@@ -264,23 +293,30 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, flash string, co
 		if v, err := s.eng.Versions(ctx, a.Name); err == nil {
 			d.Versions[a.Name] = v
 		}
-		if a.Busy {
-			d.Busy = true
-		}
 	}
 	if s.wd != nil {
+		d.Watchdog = true
 		d.Events = s.wd.Events()
 		if len(d.Events) > 15 {
 			d.Events = d.Events[:15]
 		}
 		d.GaveUp = s.wd.GaveUp()
 	}
+	s.write(w, code, d)
+}
+
+func (s *Server) write(w http.ResponseWriter, code int, d pageData) {
+	d.summarize()
+	var buf bytes.Buffer
+	if err := s.tmpl.ExecuteTemplate(&buf, "index.html", d); err != nil {
+		log.Printf("render: %v", err)
+		http.Error(w, "render: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
-	if err := s.tmpl.ExecuteTemplate(w, "index.html", d); err != nil {
-		log.Printf("render: %v", err)
-	}
+	w.Write(buf.Bytes())
 }
 
 func (s *Server) page(w http.ResponseWriter, r *http.Request) {
@@ -327,4 +363,101 @@ func humanBytes(n int64) string {
 		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
 	}
 	return fmt.Sprintf("%d B", n)
+}
+
+// since is a compact age without "ago": "45s", "12m", "3h 5m", "4d 2h".
+func since(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh %dm", int(d.Hours()), int(d.Minutes())%60)
+	}
+	return fmt.Sprintf("%dd %dh", int(d.Hours())/24, int(d.Hours())%24)
+}
+
+// releaseTag splits an image tag "<app>:<YYYY-MM-DD>-<sha7>" into date and sha.
+func releaseTag(ref string) (date, sha string, ok bool) {
+	tag := ref
+	if i := strings.LastIndexByte(ref, ':'); i >= 0 {
+		tag = ref[i+1:]
+	}
+	if len(tag) > 11 && tag[10] == '-' {
+		if _, err := time.Parse("2006-01-02", tag[:10]); err == nil {
+			return tag[:10], tag[11:], true
+		}
+	}
+	return "", tag, false
+}
+
+func shaOf(ref string) string {
+	if _, sha, ok := releaseTag(ref); ok {
+		return sha
+	}
+	return shortRef(ref)
+}
+
+func builtOf(ref string) string {
+	date, _, _ := releaseTag(ref)
+	return date
+}
+
+// snapTime turns a snapshot ID ("20261128T073012.345-switch") into local time.
+func snapTime(id string) string {
+	stamp, _, _ := strings.Cut(id, "-")
+	t, err := time.Parse("20060102T150405.000", stamp)
+	if err != nil {
+		return id
+	}
+	return t.Local().Format("Jan 2 15:04")
+}
+
+func runDuration(r *release.RunInfo) string {
+	end := r.Ended
+	if end.IsZero() {
+		end = time.Now()
+	}
+	d := end.Sub(r.Started).Round(time.Second)
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	return fmt.Sprintf("%dm %02ds", int(d.Minutes()), int(d.Seconds())%60)
+}
+
+func canSwitch(a appView) bool {
+	if a.Mode == "bluegreen" {
+		return a.Live != nil && a.Idle != nil && a.Idle.State == "running" && a.Idle.Health.OK
+	}
+	return a.Candidate != ""
+}
+
+// instState is the dot colour for one instance: ok, bad or none (no container).
+func instState(in *release.Instance) string {
+	switch {
+	case in == nil || in.State == "missing":
+		return "none"
+	case in.State == "running" && in.Health.OK:
+		return "ok"
+	}
+	return "bad"
+}
+
+// appState is the dot colour for a whole app: busy, bad, warn or ok.
+func appState(a appView) string {
+	switch {
+	case a.Busy:
+		return "busy"
+	case a.Error != "", a.Live == nil, instState(a.Live) != "ok":
+		return "bad"
+	case len(a.Warnings) > 0, a.External != nil && !a.External.Result.OK,
+		a.Mirror != nil && instState(a.Mirror) == "bad", a.Idle != nil && instState(a.Idle) == "bad":
+		return "warn"
+	}
+	return "ok"
 }

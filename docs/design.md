@@ -36,8 +36,8 @@ when a release goes wrong.
 > 2026-11-28, Octopus (`octo.endlex.ai`) is a Docker container released by EndlexAPI,
 > Caddy and EndlexAPI are system units, `api.endlex.ai` is up behind Cloudflare Access,
 > `octopus-next.service` and the old bak install (`octopus.service`) are disabled,
-> `bak.endlex.ai` is EndlexAPI's mirror of Octopus, and `endlex.service` restarts again
-> (`~/Endlex` is a symlink to `~/EndlexWDB`). Done so far: migration steps 1–6 below,
+> `bak.endlex.ai` is EndlexAPI's mirror of Octopus, and EndlexWDB (`train.endlex.ai`) is
+> the `endlexwdb` container (`endlex.service` is disabled, kept as an escape hatch). Done so far: migration steps 1–6 below,
 > except the second cloudflared connector and moving the `*.endlex.ai` ingress onto Caddy.
 > The old install's data (`~/Octopus`, `~/octopus.db`, `~/.octopus/`) is left in place.
 
