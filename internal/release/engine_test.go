@@ -301,18 +301,41 @@ func TestPreflightOfAFreshInstallCopiesNothing(t *testing.T) {
 	r := newRig(t, config.ModeExclusive, withPreflightCopy(t))
 	os.Remove(filepath.Join(r.data, "app.db"))
 	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main") }, StateDone)
-	if !strings.Contains(strings.Join(info.Log, "\n"), "master.key does not exist yet (fresh install)") {
+	if !strings.Contains(strings.Join(info.Log, "\n"), "master.key does not exist; not copied") {
 		t.Fatalf("log:\n%s", strings.Join(info.Log, "\n"))
 	}
 }
 
-// A database with its key missing is a broken data dir, not a fresh one: the
-// check would run on data it cannot decrypt, and might still pass.
-func TestPreflightRefusesADatabaseWithoutItsKey(t *testing.T) {
+// A database without its key is an ordinary install for an app that writes the
+// key lazily (Octopus does, on its first stored secret): nothing to copy.
+func TestPreflightCopiesOnlyWhatExists(t *testing.T) {
 	r := newRig(t, config.ModeExclusive, withPreflightCopy(t))
-	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main") }, StateFailed)
-	if !strings.Contains(info.Summary, "master.key") {
-		t.Fatalf("summary %q", info.Summary)
+	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main") }, StateDone)
+	if !strings.Contains(strings.Join(info.Log, "\n"), "master.key does not exist; not copied") {
+		t.Fatalf("log:\n%s", strings.Join(info.Log, "\n"))
+	}
+}
+
+// The same sha deployed twice, passing preflight once and failing the second
+// time (the data changed in between): it must stop being the candidate, not
+// leave a candidate tag on an image that no longer has a version.
+func TestFailedRedeployOfTheCandidateDropsIt(t *testing.T) {
+	r := newRig(t, config.ModeExclusive, withPreflightCopy(t))
+	r.release("main")
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateDone)
+	r.f.mu.Lock()
+	r.f.images[tagFor(shaB)].Labels["test.health"] = "fail"
+	r.f.mu.Unlock()
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateFailed)
+	if _, err := r.f.InspectImage(context.Background(), "octopus:"+CandidateTag); err == nil {
+		t.Fatal("the candidate tag outlived the image that failed")
+	}
+	info := r.do(func() (*Run, error) { return r.e.Switch("octopus") }, StateFailed)
+	if !strings.Contains(info.Summary, "no candidate") {
+		t.Fatalf("switch: %q", info.Summary)
+	}
+	if got := r.liveImage(); got != tagFor(shaA) {
+		t.Fatalf("live %s", got)
 	}
 }
 

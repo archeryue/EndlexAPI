@@ -508,7 +508,22 @@ func (e *Engine) imagesInUse(ctx context.Context, a *config.App) map[string]bool
 
 // discard removes an image that failed verification, so it is never offered as a
 // version to roll back to. An image some container still uses is kept.
+//
+// A failed image that is also the candidate — the same sha deployed again,
+// passed once and failed now — stops being the candidate first. Otherwise the
+// candidate tag would outlive the version tag and point at an image no switch
+// can name.
 func (e *Engine) discard(ctx context.Context, run *Run, a *config.App, img string) {
+	cand := a.Name + ":" + CandidateTag
+	if c, err := e.rt.InspectImage(ctx, cand); err == nil {
+		if i, err := e.rt.InspectImage(ctx, img); err == nil && i.ID == c.ID {
+			if err := e.rt.Untag(ctx, cand); err != nil {
+				run.Logf("could not drop the candidate tag: %v", err)
+			} else {
+				run.Logf("%s is no longer the candidate", img)
+			}
+		}
+	}
 	if e.imagesInUse(ctx, a)[img] {
 		return
 	}
