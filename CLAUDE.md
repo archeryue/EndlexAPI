@@ -51,7 +51,7 @@ the Octopus side of the contract is its `docs/plans/deploy-pipeline.md`.
 ## Architecture (from the design)
 
 - `Cloudflare → cloudflared (wildcard *.endlex.ai) → Caddy 127.0.0.1 (HTTP only) → app
-  containers`. `station.endlex.ai` goes straight from cloudflared to EndlexAPI, bypassing
+  containers`. `api.endlex.ai` goes straight from cloudflared to EndlexAPI, bypassing
   Caddy, behind Cloudflare Access.
 - Host components under systemd: cloudflared, Caddy, EndlexAPI, Docker. Every app runs in
   Docker; data lives in host bind mounts at the same paths, never in images.

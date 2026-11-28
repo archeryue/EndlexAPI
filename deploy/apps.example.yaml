@@ -9,7 +9,7 @@ caddy:
   server: main
   listen: 127.0.0.1:8088          # where cloudflared's *.endlex.ai ingress points
 
-# Cloudflare Access in front of station.endlex.ai. Omit only while reaching EndlexAPI
+# Cloudflare Access in front of api.endlex.ai. Omit only while reaching EndlexAPI
 # exclusively through an SSH tunnel.
 access:
   team_domain: TEAM.cloudflareaccess.com

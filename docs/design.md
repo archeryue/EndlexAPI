@@ -102,7 +102,7 @@ Internet
    │
 Cloudflare  (DNS · TLS · Access)
    │  tunnel
-cloudflared ─────────────── station.endlex.ai ──▶ EndlexAPI   127.0.0.1:8099
+cloudflared ─────────────── api.endlex.ai ──▶ EndlexAPI   127.0.0.1:8099
    │  *.endlex.ai                                   │ Docker socket · Caddy admin API
    ▼                                                ▼
 Caddy  127.0.0.1:8088  (HTTP only, host routing)   docker
@@ -130,7 +130,7 @@ happens entirely on this machine.
 ```yaml
 # ~/.cloudflared/config.yml
 ingress:
-  - hostname: station.endlex.ai      # the console — straight to EndlexAPI, bypassing Caddy
+  - hostname: api.endlex.ai      # the console — straight to EndlexAPI, bypassing Caddy
     service: http://127.0.0.1:8099
   - hostname: "*.endlex.ai"          # every site — Caddy routes by Host
     service: http://127.0.0.1:8088
@@ -603,9 +603,9 @@ $$\textbf{Bind to 127.0.0.1. Reach it through Cloudflare Access.}$$
 EndlexAPI can redeploy and restart everything on the box. It talks to the Docker socket, so
 it runs as root or in the `docker` group — effectively root either way.
 
-- **Listens on loopback only.** The only ways in are cloudflared (`station.endlex.ai`) and
+- **Listens on loopback only.** The only ways in are cloudflared (`api.endlex.ai`) and
   an SSH tunnel.
-- **`station.endlex.ai` sits behind a Cloudflare Access policy** allowing only my identity.
+- **`api.endlex.ai` sits behind a Cloudflare Access policy** allowing only my identity.
   EndlexAPI also verifies the `Cf-Access-Jwt-Assertion` header against the team's Access
   keys, so a misconfigured Access policy fails closed instead of open.
 - **SSH tunnel is the fallback** for when Cloudflare itself is the problem.
@@ -671,7 +671,7 @@ everything written since the switch:
   [The mirror](#the-mirror-bakendlexai).
 - Where do images get built — here, or in CI and pulled? Building locally is simpler and
   avoids registry credentials, but ties releases to the workstation being up.
-- The console hostname: `station.endlex.ai` predates the EndlexAPI name; keep it or rename.
+- ~~The console hostname~~ **`api.endlex.ai`** (decided 2026-11-27).
 - Automatic switch after a passing check, or always manual?
 - How many old image tags and snapshots to keep before pruning.
 - Read-only root filesystem for app containers: enforce, or observe first.
