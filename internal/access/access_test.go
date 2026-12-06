@@ -57,6 +57,16 @@ func TestVerify(t *testing.T) {
 		t.Fatalf("keys should be cached: fetches=%d err=%v", fetches, err)
 	}
 
+	if id.String() != "me@example.com" {
+		t.Errorf("person: %q", id.String())
+	}
+	// A service token carries its client id in common_name and no email.
+	svc := with(without(good, "email"), "common_name", "abc123.access")
+	id, err = v.VerifyToken(ctx, sign(t, key, "k1", svc))
+	if err != nil || id.Email != "" || id.ServiceToken != "abc123.access" || id.String() != "service token abc123.access" {
+		t.Fatalf("service token: %v %+v", err, id)
+	}
+
 	cases := map[string]string{
 		"wrong key":      sign(t, other, "k1", good),
 		"unknown kid":    sign(t, key, "k2", good),

@@ -78,12 +78,16 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
+		by := "loopback (no Access check)"
 		if s.verifier != nil {
-			if _, err := s.verifier.Verify(r.Context(), r); err != nil {
+			id, err := s.verifier.Verify(r.Context(), r)
+			if err != nil {
 				http.Error(w, "forbidden: "+err.Error(), http.StatusForbidden)
 				return
 			}
+			by = id.String()
 		}
+		r = r.WithContext(context.WithValue(r.Context(), actorKey{}, by))
 		if r.Method == http.MethodPost {
 			if o := r.Header.Get("Origin"); o != "" {
 				u, err := url.Parse(o)
@@ -99,6 +103,14 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// actorKey carries who made the request (guard) to the handlers that start runs.
+type actorKey struct{}
+
+func actor(r *http.Request) string {
+	by, _ := r.Context().Value(actorKey{}).(string)
+	return by
 }
 
 // ------------------------------------------------------------------- JSON
@@ -203,12 +215,12 @@ func (s *Server) deploy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	run, err := s.eng.Deploy(r.PathValue("name"), p["git_ref"])
+	run, err := s.eng.Deploy(r.PathValue("name"), p["git_ref"], actor(r))
 	s.started(w, r, run, err)
 }
 
 func (s *Server) switchApp(w http.ResponseWriter, r *http.Request) {
-	run, err := s.eng.Switch(r.PathValue("name"))
+	run, err := s.eng.Switch(r.PathValue("name"), actor(r))
 	s.started(w, r, run, err)
 }
 
@@ -223,7 +235,7 @@ func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "restoring a snapshot loses every write made after it: tick the confirmation box")
 		return
 	}
-	run, err := s.eng.Rollback(r.PathValue("name"), p["to"], restore)
+	run, err := s.eng.Rollback(r.PathValue("name"), p["to"], restore, actor(r))
 	s.started(w, r, run, err)
 }
 

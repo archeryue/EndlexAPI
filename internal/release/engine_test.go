@@ -123,8 +123,8 @@ func (r *rig) liveImage() string {
 
 func (r *rig) release(ref string) {
 	r.t.Helper()
-	r.do(func() (*Run, error) { return r.e.Deploy(r.a.Name, ref) }, StateDone)
-	r.do(func() (*Run, error) { return r.e.Switch(r.a.Name) }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Deploy(r.a.Name, ref, "") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Switch(r.a.Name, "") }, StateDone)
 }
 
 func tagFor(sha string) string {
@@ -141,7 +141,7 @@ func TestExclusiveReleaseAndRollback(t *testing.T) {
 	}
 
 	// Deploy only verifies: nothing live changes, the candidate is tagged.
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateDone)
 	if got := r.liveImage(); got != tagFor(shaA) {
 		t.Fatalf("deploy changed live to %s", got)
 	}
@@ -150,7 +150,10 @@ func TestExclusiveReleaseAndRollback(t *testing.T) {
 		t.Fatalf("candidate %q", st.Candidate)
 	}
 
-	r.do(func() (*Run, error) { return r.e.Switch("octopus") }, StateDone)
+	info := r.do(func() (*Run, error) { return r.e.Switch("octopus", "service token abc.access") }, StateDone)
+	if len(info.Log) == 0 || !strings.HasSuffix(info.Log[0], "requested by service token abc.access") {
+		t.Fatalf("first log line should name who asked: %q", info.Log)
+	}
 	live := r.f.running("octopus")
 	if live.Image != tagFor(shaB) || live.Labels[LabelPrevious] != tagFor(shaA) {
 		t.Fatalf("after switch: %s previous=%s", live.Image, live.Labels[LabelPrevious])
@@ -165,11 +168,11 @@ func TestExclusiveReleaseAndRollback(t *testing.T) {
 
 	// Rollback with no target goes to the recorded previous version, and records
 	// the version it left as its own previous, so a second rollback goes forward.
-	r.do(func() (*Run, error) { return r.e.Rollback("octopus", "", "") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Rollback("octopus", "", "", "") }, StateDone)
 	if live := r.f.running("octopus"); live.Image != tagFor(shaA) || live.Labels[LabelPrevious] != tagFor(shaB) {
 		t.Fatalf("after rollback: %s previous=%s", live.Image, live.Labels[LabelPrevious])
 	}
-	r.do(func() (*Run, error) { return r.e.Rollback("octopus", "", "") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Rollback("octopus", "", "", "") }, StateDone)
 	if got := r.liveImage(); got != tagFor(shaB) {
 		t.Fatalf("second rollback: %s", got)
 	}
@@ -187,8 +190,8 @@ func TestExclusiveFailedVerifyRollsBack(t *testing.T) {
 	r.release("main")
 	r.f.behaviour[shaB] = map[string]string{"test.health": "fail"}
 
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateDone) // no preflight configured
-	info := r.do(func() (*Run, error) { return r.e.Switch("octopus") }, StateRolledBack)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateDone) // no preflight configured
+	info := r.do(func() (*Run, error) { return r.e.Switch("octopus", "") }, StateRolledBack)
 	if got := r.liveImage(); got != tagFor(shaA) {
 		t.Fatalf("live after failed switch: %s\n%s", got, strings.Join(info.Log, "\n"))
 	}
@@ -210,8 +213,8 @@ func TestExclusiveRestoresSnapshotWhenOldVersionCannotReadNewSchema(t *testing.T
 		"test.migrate": "ALTER TABLE msgs ADD COLUMN created_at TEXT",
 		"test.health":  "fail",
 	}
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateDone)
-	info := r.do(func() (*Run, error) { return r.e.Switch("octopus") }, StateRolledBack)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateDone)
+	info := r.do(func() (*Run, error) { return r.e.Switch("octopus", "") }, StateRolledBack)
 	if !strings.Contains(info.Summary, "data restored") {
 		t.Fatalf("summary %q", info.Summary)
 	}
@@ -234,8 +237,8 @@ func TestExclusiveSchemaUnchangedAndOldFailsIsBroken(t *testing.T) {
 	r.f.images[tagFor(shaA)].Labels["test.health"] = "fail"
 	r.f.mu.Unlock()
 	r.f.behaviour[shaB] = map[string]string{"test.health": "fail"}
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateDone)
-	info := r.do(func() (*Run, error) { return r.e.Switch("octopus") }, StateBroken)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateDone)
+	info := r.do(func() (*Run, error) { return r.e.Switch("octopus", "") }, StateBroken)
 	if !strings.Contains(info.Summary, "schema is unchanged") {
 		t.Fatalf("summary %q", info.Summary)
 	}
@@ -257,7 +260,7 @@ func TestPreflightRunsPassiveOnACopyAndGuardsProduction(t *testing.T) {
 
 	// A migrating version: the migration must hit the scratch copy, never live data.
 	r.f.behaviour[shaB] = map[string]string{"test.migrate": "ALTER TABLE msgs ADD COLUMN created_at TEXT"}
-	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateDone)
+	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateDone)
 	if hasColumn(r.data, "app.db", "msgs.created_at") {
 		t.Fatal("preflight migrated the live database")
 	}
@@ -273,7 +276,7 @@ func TestPreflightRunsPassiveOnACopyAndGuardsProduction(t *testing.T) {
 
 	// A version that fails preflight never becomes a candidate.
 	r.f.behaviour[shaC] = map[string]string{"test.health": "fail"}
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "third") }, StateFailed)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "third", "") }, StateFailed)
 	if _, err := r.f.InspectImage(context.Background(), tagFor(shaC)); err == nil {
 		t.Fatal("an image that failed preflight is still offered for rollback")
 	}
@@ -300,7 +303,7 @@ func withPreflightCopy(t *testing.T) func(a *config.App) {
 func TestPreflightOfAFreshInstallCopiesNothing(t *testing.T) {
 	r := newRig(t, config.ModeExclusive, withPreflightCopy(t))
 	os.Remove(filepath.Join(r.data, "app.db"))
-	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main") }, StateDone)
+	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main", "") }, StateDone)
 	if !strings.Contains(strings.Join(info.Log, "\n"), "master.key does not exist; not copied") {
 		t.Fatalf("log:\n%s", strings.Join(info.Log, "\n"))
 	}
@@ -310,7 +313,7 @@ func TestPreflightOfAFreshInstallCopiesNothing(t *testing.T) {
 // key lazily (Octopus does, on its first stored secret): nothing to copy.
 func TestPreflightCopiesOnlyWhatExists(t *testing.T) {
 	r := newRig(t, config.ModeExclusive, withPreflightCopy(t))
-	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main") }, StateDone)
+	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main", "") }, StateDone)
 	if !strings.Contains(strings.Join(info.Log, "\n"), "master.key does not exist; not copied") {
 		t.Fatalf("log:\n%s", strings.Join(info.Log, "\n"))
 	}
@@ -322,15 +325,15 @@ func TestPreflightCopiesOnlyWhatExists(t *testing.T) {
 func TestFailedRedeployOfTheCandidateDropsIt(t *testing.T) {
 	r := newRig(t, config.ModeExclusive, withPreflightCopy(t))
 	r.release("main")
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateDone)
 	r.f.mu.Lock()
 	r.f.images[tagFor(shaB)].Labels["test.health"] = "fail"
 	r.f.mu.Unlock()
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateFailed)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateFailed)
 	if _, err := r.f.InspectImage(context.Background(), "octopus:"+CandidateTag); err == nil {
 		t.Fatal("the candidate tag outlived the image that failed")
 	}
-	info := r.do(func() (*Run, error) { return r.e.Switch("octopus") }, StateFailed)
+	info := r.do(func() (*Run, error) { return r.e.Switch("octopus", "") }, StateFailed)
 	if !strings.Contains(info.Summary, "no candidate") {
 		t.Fatalf("switch: %q", info.Summary)
 	}
@@ -351,7 +354,7 @@ func TestAContainerThatExitsFailsAtOnce(t *testing.T) {
 
 	r.f.behaviour[shaB] = map[string]string{"test.exit": "1"}
 	start := time.Now()
-	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateFailed)
+	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateFailed)
 	if took := time.Since(start); took > 5*time.Second {
 		t.Fatalf("preflight waited %s for a container that had exited", took)
 	}
@@ -362,9 +365,9 @@ func TestAContainerThatExitsFailsAtOnce(t *testing.T) {
 	// The same failure past preflight (preflight off): the switch rolls back
 	// at once, and the old version is live again.
 	r.a.Preflight = nil
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateDone)
 	start = time.Now()
-	r.do(func() (*Run, error) { return r.e.Switch("octopus") }, StateRolledBack)
+	r.do(func() (*Run, error) { return r.e.Switch("octopus", "") }, StateRolledBack)
 	if took := time.Since(start); took > 5*time.Second {
 		t.Fatalf("switch took %s to give up on a container that had exited", took)
 	}
@@ -383,8 +386,8 @@ func TestDrainWaitsForIdleAndTimesOutSafely(t *testing.T) {
 	r.release("main") // first release: nothing live, no drain
 
 	r.f.drain.active = 3
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateDone)
-	r.do(func() (*Run, error) { return r.e.Switch("octopus") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Switch("octopus", "") }, StateDone)
 	if got := r.liveImage(); got != tagFor(shaB) {
 		t.Fatalf("live %s", got)
 	}
@@ -395,8 +398,8 @@ func TestDrainWaitsForIdleAndTimesOutSafely(t *testing.T) {
 	// Work that never finishes: the switch is abandoned, drain turned off, live untouched.
 	r.f.drain.calls = nil
 	r.f.drain.active, r.f.drain.sticky = 1, true
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "third") }, StateDone)
-	info := r.do(func() (*Run, error) { return r.e.Switch("octopus") }, StateFailed)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "third", "") }, StateDone)
+	info := r.do(func() (*Run, error) { return r.e.Switch("octopus", "") }, StateFailed)
 	if got := r.liveImage(); got != tagFor(shaB) {
 		t.Fatalf("live changed to %s after a drain timeout", got)
 	}
@@ -451,7 +454,7 @@ func TestMirrorGetsOutgoingVersionOnItsOwnCopy(t *testing.T) {
 	}
 
 	// A rollback leaves the mirror alone.
-	r.do(func() (*Run, error) { return r.e.Rollback("octopus", "", "") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Rollback("octopus", "", "", "") }, StateDone)
 	if m := r.f.running("octopus-mirror"); m == nil || m.Image != tagFor(shaA) {
 		t.Fatalf("rollback touched the mirror: %+v", m)
 	}
@@ -469,17 +472,17 @@ func TestBusyAndManualRestore(t *testing.T) {
 	r := newRig(t, config.ModeExclusive, nil)
 	r.release("main")
 	r.exec("INSERT INTO msgs (body) VALUES ('one')")
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateDone)
-	r.do(func() (*Run, error) { return r.e.Switch("octopus") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Switch("octopus", "") }, StateDone)
 	r.exec("INSERT INTO msgs (body) VALUES ('two')")
 
 	vs, _ := r.e.Versions(context.Background(), "octopus")
 	snap := vs.Snapshots[0].ID // taken at the switch to B: one row
-	run, err := r.e.Rollback("octopus", "", snap)
+	run, err := r.e.Rollback("octopus", "", snap, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.e.Deploy("octopus", "third"); !errors.Is(err, ErrBusy) {
+	if _, err := r.e.Deploy("octopus", "third", ""); !errors.Is(err, ErrBusy) {
 		t.Fatalf("concurrent op: %v", err)
 	}
 	run.Wait()
@@ -489,7 +492,7 @@ func TestBusyAndManualRestore(t *testing.T) {
 	if n := r.rows(); n != 1 {
 		t.Fatalf("restored %d rows, want 1", n)
 	}
-	info := r.do(func() (*Run, error) { return r.e.Rollback("octopus", "", "../../etc") }, StateFailed)
+	info := r.do(func() (*Run, error) { return r.e.Rollback("octopus", "", "../../etc", "") }, StateFailed)
 	if !strings.Contains(info.Summary, "invalid snapshot id") {
 		t.Fatal(info.Summary)
 	}
@@ -502,17 +505,17 @@ func TestBlueGreenDeploySwitchRollback(t *testing.T) {
 	blue, green := dial(r.a.Ports[0]), dial(r.a.Ports[1])
 
 	// First deploy routes immediately: there is nothing to protect.
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main", "") }, StateDone)
 	if d := r.router.routes["octopus"]; d != blue {
 		t.Fatalf("first route %s", d)
 	}
 
 	// Second deploy fills the idle slot; traffic stays until switch.
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateDone)
 	if d := r.router.routes["octopus"]; d != blue {
 		t.Fatalf("deploy moved traffic to %s", d)
 	}
-	r.do(func() (*Run, error) { return r.e.Switch("octopus") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Switch("octopus", "") }, StateDone)
 	if d := r.router.routes["octopus"]; d != green {
 		t.Fatalf("switch: %s", d)
 	}
@@ -522,7 +525,7 @@ func TestBlueGreenDeploySwitchRollback(t *testing.T) {
 
 	// Rollback to the warm slot creates nothing.
 	before := len(r.f.created)
-	r.do(func() (*Run, error) { return r.e.Rollback("octopus", "", "") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Rollback("octopus", "", "", "") }, StateDone)
 	if d := r.router.routes["octopus"]; d != blue {
 		t.Fatalf("rollback: %s", d)
 	}
@@ -532,7 +535,7 @@ func TestBlueGreenDeploySwitchRollback(t *testing.T) {
 
 	// A candidate that fails health never receives traffic.
 	r.f.behaviour[shaC] = map[string]string{"test.health": "fail"}
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "third") }, StateFailed)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "third", "") }, StateFailed)
 	if d := r.router.routes["octopus"]; d != blue {
 		t.Fatalf("failed candidate got traffic: %s", d)
 	}
@@ -543,7 +546,7 @@ func TestBlueGreenDeploySwitchRollback(t *testing.T) {
 		t.Fatal("failed candidate image kept")
 	}
 	// ...and with the warm slot gone, rollback restarts the previous image.
-	r.do(func() (*Run, error) { return r.e.Rollback("octopus", tagFor(shaB), "") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Rollback("octopus", tagFor(shaB), "", "") }, StateDone)
 	if d := r.router.routes["octopus"]; d != green {
 		t.Fatalf("rollback by tag: %s", d)
 	}
@@ -551,7 +554,7 @@ func TestBlueGreenDeploySwitchRollback(t *testing.T) {
 
 func TestReconcileRebuildsMissingBlueGreenRoute(t *testing.T) {
 	r := newRig(t, config.ModeBlueGreen, func(a *config.App) { a.Data = nil })
-	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main") }, StateDone)
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "main", "") }, StateDone)
 	delete(r.router.routes, "octopus") // Caddy lost its autosave
 	if err := r.e.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
@@ -566,11 +569,11 @@ func TestReconcileRebuildsMissingBlueGreenRoute(t *testing.T) {
 
 func TestDeployOfUnknownRefFailsCleanly(t *testing.T) {
 	r := newRig(t, config.ModeExclusive, nil)
-	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "nope") }, StateFailed)
+	info := r.do(func() (*Run, error) { return r.e.Deploy("octopus", "nope", "") }, StateFailed)
 	if !strings.Contains(info.Summary, "unknown ref") {
 		t.Fatal(info.Summary)
 	}
-	if _, err := r.e.Deploy("ghost", ""); !errors.Is(err, ErrUnknownApp) {
+	if _, err := r.e.Deploy("ghost", "", ""); !errors.Is(err, ErrUnknownApp) {
 		t.Fatal(err)
 	}
 }

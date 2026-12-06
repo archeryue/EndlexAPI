@@ -149,8 +149,9 @@ func (e *Engine) ClearWarnings(app string) {
 	delete(e.warnings, app)
 }
 
-// start takes the app's lock and runs fn in the background as a new run.
-func (e *Engine) start(appName, op string, fn func(ctx context.Context, run *Run, a *config.App) (string, string)) (*Run, error) {
+// start takes the app's lock and runs fn in the background as a new run. by, when
+// set, names who asked for it and is the run log's first line.
+func (e *Engine) start(appName, op, by string, fn func(ctx context.Context, run *Run, a *config.App) (string, string)) (*Run, error) {
 	a, err := e.app(appName)
 	if err != nil {
 		return nil, err
@@ -160,6 +161,9 @@ func (e *Engine) start(appName, op string, fn func(ctx context.Context, run *Run
 		return nil, ErrBusy
 	}
 	run := newRun(filepath.Join(e.cfg.StateDir, "runs", a.Name), a.Name, op, e.now())
+	if by != "" {
+		run.Logf("requested by %s", by)
+	}
 	e.mu.Lock()
 	e.last[a.Name] = run
 	e.mu.Unlock()
@@ -558,9 +562,9 @@ func (e *Engine) discard(ctx context.Context, run *Run, a *config.App, img strin
 
 // Deploy builds ref (default: the app's configured ref) and verifies it without moving
 // traffic: preflight for exclusive apps, the idle slot for bluegreen. With auto_switch
-// it continues into Switch.
-func (e *Engine) Deploy(app, ref string) (*Run, error) {
-	return e.start(app, "deploy", func(ctx context.Context, run *Run, a *config.App) (string, string) {
+// it continues into Switch. by names who asked (see start).
+func (e *Engine) Deploy(app, ref, by string) (*Run, error) {
+	return e.start(app, "deploy", by, func(ctx context.Context, run *Run, a *config.App) (string, string) {
 		if a.Mode == config.ModeBlueGreen {
 			return e.deployBlueGreen(ctx, run, a, ref)
 		}
@@ -570,8 +574,8 @@ func (e *Engine) Deploy(app, ref string) (*Run, error) {
 
 // Switch puts the verified candidate live (exclusive) or moves traffic to the idle
 // slot (bluegreen).
-func (e *Engine) Switch(app string) (*Run, error) {
-	return e.start(app, "switch", func(ctx context.Context, run *Run, a *config.App) (string, string) {
+func (e *Engine) Switch(app, by string) (*Run, error) {
+	return e.start(app, "switch", by, func(ctx context.Context, run *Run, a *config.App) (string, string) {
 		if a.Mode == config.ModeBlueGreen {
 			return e.switchBlueGreen(ctx, run, a)
 		}
@@ -582,8 +586,8 @@ func (e *Engine) Switch(app string) (*Run, error) {
 // Rollback goes back to target (default: the version that was live before the current
 // one). restoreSnapshot, exclusive apps only, also restores the databases from that
 // snapshot — losing every write since it was taken.
-func (e *Engine) Rollback(app, target, restoreSnapshot string) (*Run, error) {
-	return e.start(app, "rollback", func(ctx context.Context, run *Run, a *config.App) (string, string) {
+func (e *Engine) Rollback(app, target, restoreSnapshot, by string) (*Run, error) {
+	return e.start(app, "rollback", by, func(ctx context.Context, run *Run, a *config.App) (string, string) {
 		if a.Mode == config.ModeBlueGreen {
 			if restoreSnapshot != "" {
 				return failed(run, errors.New("bluegreen apps have no snapshots to restore"))
@@ -597,7 +601,7 @@ func (e *Engine) Rollback(app, target, restoreSnapshot string) (*Run, error) {
 // RefreshMirror re-copies live data into an exclusive app's mirror, keeping the mirror's
 // version. It refuses when the live schema has moved past the mirror's.
 func (e *Engine) RefreshMirror(app string) (*Run, error) {
-	return e.start(app, "mirror", func(ctx context.Context, run *Run, a *config.App) (string, string) {
+	return e.start(app, "mirror", "", func(ctx context.Context, run *Run, a *config.App) (string, string) {
 		return e.refreshMirrorNightly(ctx, run, a)
 	})
 }

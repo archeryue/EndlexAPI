@@ -271,13 +271,14 @@ Measured during the rehearsals:
 | Boundary | Mechanism |
 | --- | --- |
 | Internet → host | No inbound ports: only cloudflared's outbound tunnel. Everything EndlexAPI, Caddy and the apps listen on is loopback. |
-| Internet → console | **Two layers.** A Cloudflare Access application allows one identity at the edge. EndlexAPI then verifies the Access JWT on **every** request: signature against the team's published keys, issuer and audience. Because cloudflared's requests come from loopback too, loopback is not trusted once Access is configured: no or forged token → 403. A mistake in the Access policy fails closed. |
+| Internet → console | **Two layers.** A Cloudflare Access application allows one person and one service token (Octopus's connector) at the edge. EndlexAPI then verifies the Access JWT on **every** request: signature against the team's published keys, issuer and audience. Because cloudflared's requests come from loopback too, loopback is not trusted once Access is configured: no or forged token → 403. A mistake in the Access policy fails closed. |
 | Console → host | The console can deploy and run containers, which is equivalent to root, because Docker access is root. That is why it gets both layers above, and why it exposes exactly six operations. |
 | Release → live data | Preflight runs passive, on a snapshot, in a scratch dir, with no sign-ins mounted. A broken migration damages a copy. |
 | Mirror | Passive, its own data copy, with sign-ins and tokens excluded. A leak of the mirror is still a leak of the data, so it sits behind the same app login as live. |
 | Drain | A random per-app token in a mode-600 file inside the app's data dir. The app reads it per request, so rotating it needs no restart. |
 | Secrets | Never in images, never in git: the Access identifiers in `apps.yaml`, the tunnel credentials, the apps' env files and master keys, the deploy tokens. Snapshots and mirrors live under the operator's home on the Linux filesystem, never on `/mnt/*`. |
 | Agents (Octopus) | Agents run inside the container with the operator's own developer credentials. That is a trust decision: anyone who can use Octopus can act as the operator. Accounts are invitation-only. |
+| Octopus → console | Octopus's `endlexapi` connector reaches `https://api.endlex.ai` with a Cloudflare Access **service token**, admitted by a Service Auth policy, so it passes the same two layers. Octopus, not EndlexAPI, enforces that a switch or rollback asked for by an agent waits for a person's confirmation (Octopus `docs/plans/endlexapi-connector.md`). Each run log's first line records who asked: an email or `service token <client id>`. The console itself never depends on Octopus, so Octopus can still be rolled back from it when Octopus is down. |
 
 ---
 

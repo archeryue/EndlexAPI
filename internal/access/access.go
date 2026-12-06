@@ -41,8 +41,24 @@ func New(teamDomain, aud string) *Verifier {
 	}
 }
 
+// Identity is who a verified token belongs to: a person (Email) or, for a
+// Cloudflare Access service token, the token's client id (ServiceToken).
 type Identity struct {
-	Email string
+	Email        string
+	ServiceToken string
+}
+
+// String names the identity for a run log.
+func (id *Identity) String() string {
+	switch {
+	case id == nil:
+		return ""
+	case id.Email != "":
+		return id.Email
+	case id.ServiceToken != "":
+		return "service token " + id.ServiceToken
+	}
+	return "an Access token with no identity"
 }
 
 var ErrNoToken = errors.New("no Cloudflare Access token")
@@ -89,6 +105,7 @@ func (v *Verifier) VerifyToken(ctx context.Context, tok string) (*Identity, erro
 		Exp   int64    `json:"exp"`
 		Nbf   int64    `json:"nbf"`
 		Email string   `json:"email"`
+		CN    string   `json:"common_name"` // service tokens carry the client id here
 	}
 	if err := decodeSeg(parts[1], &claims); err != nil {
 		return nil, fmt.Errorf("token claims: %w", err)
@@ -106,7 +123,7 @@ func (v *Verifier) VerifyToken(ctx context.Context, tok string) (*Identity, erro
 	if !claims.Aud.has(v.aud) {
 		return nil, errors.New("token is for another Access application")
 	}
-	return &Identity{Email: claims.Email}, nil
+	return &Identity{Email: claims.Email, ServiceToken: claims.CN}, nil
 }
 
 type audience []string

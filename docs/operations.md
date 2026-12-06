@@ -145,6 +145,29 @@ cloudflared access curl https://api.endlex.ai/apps/octopus/switch -X POST -H 'Co
 cloudflared access curl https://api.endlex.ai/apps/octopus/rollback -X POST -H 'Content-Type: application/json' -d '{}'
 ```
 
+**From Octopus (the `endlexapi` connector).** Octopus reaches the same API with a
+Cloudflare Access service token instead of a person's login. To set it up in the Zero
+Trust dashboard:
+
+1. Access → Service Auth → Service Tokens → Create. Name it `octopus-connector` and
+   pick a duration (a year, say; note the expiry date). Copy the Client ID and Client
+   Secret. The secret is shown only once.
+2. Access → Applications → "EndlexAPI" → Policies → add a policy with **Action:
+   Service Auth** and **Include: Service Token = octopus-connector**. Keep the existing
+   Allow policy for your email.
+3. In Octopus: Connectors → EndlexAPI → Connect. Enter the console URL
+   (`https://api.endlex.ai`), the Client ID and the Client Secret. Octopus checks them
+   with `GET /apps` before saving.
+4. Enable the connector on the agents (and applications) that should have it.
+
+Agents can list apps, read versions and logs, and deploy freely. A switch or a rollback
+asks you in the conversation first. Each run log's first line says who asked, either
+your email or `service token <client id>`.
+
+To rotate or revoke the token, make a new one, replace the fields in Octopus, then
+delete the old token. Deleting the token alone cuts Octopus off at once, and the console
+keeps working for you.
+
 **If Access itself is broken** (a lost policy, say), take the `access:` block out of
 `apps.yaml` and remove the `api.endlex.ai` rule from cloudflared **together**.
 `sudo systemctl restart endlexapi` then gives a console that trusts loopback, which you
