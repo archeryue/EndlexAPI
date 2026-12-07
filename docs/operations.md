@@ -65,7 +65,7 @@ and staging (which goes through Caddy).
 | `~/.endlexapi/caddy/config/caddy/autosave.json` | Caddy's live routes, which EndlexAPI writes through the admin API |
 | `~/.endlexapi/runs/<app>/*.log` | one log per deploy, switch or rollback |
 | `~/.endlexapi/snapshots/<app>/` | the SQLite snapshots taken before each switch |
-| `~/.endlexapi/repos/<app>.git` | the mirror clones builds are made from |
+| `~/.endlexapi/repos/<app>.git` | the mirror clones builds are made from. Each deploy fetches the app's `source.repo` first: GitHub for both Octopus apps (with `~/.ssh/id_rsa`, no agent needed), so only pushed commits can be deployed; EndlexWDB still builds from `~/EndlexWDB` |
 | `~/.endlexapi/staging/octopus/` | octopus-staging: its `serve.env` and data |
 | `~/.endlexapi/mirror/<app>/data` | the mirror's copy of the data |
 | `~/.octopus-dev/` | live Octopus data, mounted into the container at the same path |

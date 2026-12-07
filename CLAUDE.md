@@ -53,8 +53,9 @@ Access), upgrades and recovery. Update it in the same commit as any change to th
 
 Design: `docs/design.md`. Its "Current state" section records what was deployed before the
 migration. Check the live system rather than assuming. Since 2026-11-28, Octopus runs as the
-`octopus` container, built from `~/octopus-user-1.0` (branch `endlexapi-deploy`) with its
-data in `~/.octopus-dev/`. The Octopus side of the contract is its
+`octopus` container with its data in `~/.octopus-dev/`. Since 2026-12-06, `octopus` and
+`octopus-staging` build from GitHub (`git@github.com:archeryue/Octopus.git`, `main` by
+default), not from a local checkout: only pushed commits can be deployed. The Octopus side of the contract is its
 `docs/plans/deploy-pipeline.md`.
 
 ## Architecture (from the design)
