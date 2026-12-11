@@ -22,7 +22,18 @@ type Result struct {
 	At      time.Time `json:"at"`
 }
 
+// Every probe dials afresh, as a new visitor would. A kept connection whose path has
+// died silently (this host's IPv6 address rotating is enough) hangs each probe that
+// reuses it, and an HTTP/2 request that times out does not retire its connection: the
+// sites then look down until the kernel gives the socket up, about 15 minutes later.
+var transport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DisableKeepAlives = true
+	return t
+}()
+
 var client = &http.Client{
+	Transport: transport,
 	// A redirect means the app is not answering its health path itself.
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }

@@ -7,6 +7,7 @@ package watchdog
 
 import (
 	"context"
+	"log"
 	"strconv"
 	"sync"
 	"time"
@@ -72,7 +73,9 @@ func (w *Watchdog) Run(ctx context.Context) {
 	}
 }
 
+// event records msg for the console and, since those are lost on restart, the journal.
 func (w *Watchdog) event(app, msg string) {
+	log.Printf("watchdog: %s: %s", app, msg)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.events = append(w.events, Event{At: time.Now(), App: app, Message: msg})

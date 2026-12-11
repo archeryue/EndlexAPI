@@ -423,13 +423,32 @@ func (e *Engine) verify(ctx context.Context, run *Run, a *config.App, name strin
 	}
 	if host != "" && e.cfg.Watchdog.ExternalEnabled() {
 		ext := "https://" + host + a.Health.Path
-		if _, err := health.WaitFor(ctx, ext, sha, 30*time.Second, 2*time.Second); err != nil {
-			return fmt.Errorf("not reachable through %s: %w", ext, err)
+		if _, err := health.WaitFor(ctx, ext, sha, publicTimeout, 2*time.Second); err != nil {
+			// Blame the public path only if the app is still up behind it.
+			if r := health.Check(ctx, url, healthTimeout); !r.Matches(sha) {
+				return fmt.Errorf("became unhealthy during the public check: %s", r)
+			}
+			return &publicError{url: ext, err: err}
 		}
 		run.Logf("verify: reachable through %s", ext)
 	}
 	return nil
 }
+
+// publicTimeout is how long a release waits to be seen through its public hostname.
+var publicTimeout = 30 * time.Second
+
+// publicError is verify's verdict on an app that is healthy on this machine but not
+// seen through its public hostname: the fault is in between (tunnel, DNS, network).
+type publicError struct {
+	url string
+	err error
+}
+
+func (e *publicError) Error() string {
+	return fmt.Sprintf("not reachable through %s: %v", e.url, e.err)
+}
+func (e *publicError) Unwrap() error { return e.err }
 
 func short(sha string) string {
 	if len(sha) > 12 {

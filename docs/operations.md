@@ -236,7 +236,8 @@ sudo systemctl daemon-reload && sudo systemctl restart caddy endlexapi
 **octo is down.** Check in this order:
 1. `docker ps -a --filter name=^/octopus$`. If it is `Exited`, look at `docker logs octopus`, then `docker start octopus`.
 2. Is something else holding the port? `ss -ltnp | grep :8090`
-3. `curl localhost:8090/health`. Answers locally but not at https://octo.endlex.ai means the tunnel is the problem: `systemctl status cloudflared`.
+3. `journalctl -u endlexapi | grep watchdog` shows when the public and local probes began to fail.
+4. `curl localhost:8090/health`. Answers locally but not at https://octo.endlex.ai means the tunnel is the problem: `systemctl status cloudflared`.
 
 **A release went wrong.** Use rollback on the console. It drains, snapshots, then starts
 the previous image. It does not undo data changes, so migrations must be backward
@@ -282,5 +283,10 @@ These are recorded so nobody relearns them:
 - A chain like `sudo … && …` can fail at sudo without your noticing when it runs inside a
   tool that has no terminal. Put sudo first, so nothing after it runs, and check the
   result (`systemctl is-active …`).
+- Windows rotates its temporary IPv6 address daily, and WSL's mirrored networking then
+  removes the old one from Linux. Connections bound to it hang with no error until the
+  kernel gives up (about 15 minutes). On 2026-12-10 that made EndlexAPI's reused public
+  probes fail and undid two good staging switches. `ss -tnpoi` shows it: a growing Send-Q
+  on a local address that `ip -6 addr` no longer lists. Probes now always dial afresh.
 - Preflight, verify and the mirror stop waiting as soon as a new container exits, so a
   release that cannot start fails in seconds, not at the 90 s health timeout.

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -226,6 +228,39 @@ func TestExclusiveRestoresSnapshotWhenOldVersionCannotReadNewSchema(t *testing.T
 	}
 	if n := r.rows(); n != 1 {
 		t.Fatalf("restored database has %d rows, want the 1 written before the release", n)
+	}
+}
+
+// The public path is down (tunnel, DNS, this host's network) while the app itself is
+// fine. The switch is undone, but that says nothing about the data: the snapshot must
+// not be restored, even though the schema changed, and the old version is not "broken".
+func TestExclusivePublicFailureNeverRestoresData(t *testing.T) {
+	r := newRig(t, config.ModeExclusive, nil)
+	r.release("main")
+
+	old := publicTimeout
+	publicTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { publicTimeout = old })
+	on := true
+	r.e.cfg.Watchdog.External = &on
+	noTLS := httptest.NewServer(http.NotFoundHandler()) // https to it always fails
+	t.Cleanup(noTLS.Close)
+	r.a.Host = noTLS.Listener.Addr().String()
+
+	r.f.behaviour[shaB] = map[string]string{
+		// The second statement stands for a write made after the snapshot.
+		"test.migrate": "ALTER TABLE msgs ADD COLUMN created_at TEXT; INSERT INTO msgs (body) VALUES ('after the snapshot')",
+	}
+	r.do(func() (*Run, error) { return r.e.Deploy("octopus", "next", "") }, StateDone)
+	info := r.do(func() (*Run, error) { return r.e.Switch("octopus", "") }, StateRolledBack)
+	if got := r.liveImage(); got != tagFor(shaA) {
+		t.Fatalf("live %s", got)
+	}
+	if n := r.rows(); n != 1 {
+		t.Fatalf("%d rows, want 1: a write made after the snapshot was lost", n)
+	}
+	if !strings.Contains(info.Summary, "not reachable through") {
+		t.Fatalf("summary does not say the public check failed: %q", info.Summary)
 	}
 }
 

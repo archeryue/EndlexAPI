@@ -149,7 +149,7 @@ func (e *Engine) switchBlueGreen(ctx context.Context, run *Run, a *config.App) (
 	run.Logf("traffic for %s now goes to the %s slot (%s)", a.Host, target, c.Image)
 	if a.Host != "" && e.cfg.Watchdog.ExternalEnabled() {
 		ext := "https://" + a.Host + a.Health.Path
-		if _, err := health.WaitFor(ctx, ext, sha, 30*time.Second, 2*time.Second); err != nil {
+		if _, err := health.WaitFor(ctx, ext, sha, publicTimeout, 2*time.Second); err != nil {
 			run.Logf("WARNING not reachable through %s: %v", ext, err)
 		}
 	}

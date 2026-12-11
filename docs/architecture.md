@@ -184,8 +184,9 @@ switch
   verify: /health reports the new sha → stays healthy 30 s →
           reachable through https://<host>/health
   ok   → refresh the mirror with the OUTGOING image + this snapshot; gc
-  fail → start the previous image again; if that also fails and the schema
-         fingerprint changed, restore the snapshot and start it once more
+  fail → start the previous image again; if that fails on this machine too and
+         the schema fingerprint changed, restore the snapshot and start it once
+         more. Healthy here but not seen publicly is never a reason to restore
 ```
 
 **Rollback** is a switch to the previous image. It drains, snapshots, stops, starts and
@@ -254,7 +255,10 @@ host. Preflight and the mirror get **none** of these: they never run agents.
 - **What it skips.** It ignores apps with an operation in progress, since those changes
   are deliberate, and containers that are not running, which are Docker's business.
 - **Public probe.** A failing public probe with a healthy local probe points at the
-  tunnel or DNS, not the app. That distinction shows up in the events.
+  tunnel, DNS or this host's network, not the app. That distinction shows up in the
+  events, on the console and in `journalctl -u endlexapi`.
+- **No connection reuse.** Every probe opens its own connection. Reused ones hung for
+  about 16 minutes on 2026-12-10, after this host's IPv6 address rotated.
 
 Measured during the rehearsals:
 

@@ -325,6 +325,12 @@ func (e *Engine) bringBack(ctx context.Context, run *Run, a *config.App, oldRef,
 	if err == nil {
 		return StateRolledBack, cause.Error() + "; " + oldRef + " is live again"
 	}
+	// The old version runs and is healthy here; only its public hostname fails. Its
+	// data is not at fault, and restoring the snapshot would lose writes for nothing.
+	if unseen := (*publicError)(nil); errors.As(err, &unseen) {
+		run.Logf("WARNING %s is healthy on this machine but %v; leaving its data alone", oldRef, err)
+		return StateRolledBack, cause.Error() + "; " + oldRef + " is live again, but " + err.Error()
+	}
 	run.Logf("previous version did not come back: %v", err)
 	e.logTail(ctx, run, a.Name)
 
@@ -345,6 +351,10 @@ func (e *Engine) bringBack(ctx context.Context, run *Run, a *config.App, oldRef,
 	err = e.startLive(ctx, run, a, oldRef, labels)
 	if err == nil {
 		err = e.verify(ctx, run, a, a.Name, a.Container.HostPort, oldSHA, a.Host)
+	}
+	if unseen := (*publicError)(nil); errors.As(err, &unseen) {
+		run.Logf("WARNING %s is healthy on this machine but %v", oldRef, err)
+		return StateRolledBack, cause.Error() + "; " + oldRef + " is live again on data restored from " + snapID + ", but " + err.Error()
 	}
 	if err != nil {
 		return StateBroken, "rollback with restored data failed: " + err.Error()
